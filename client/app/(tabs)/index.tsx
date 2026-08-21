@@ -7,6 +7,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { styles } from "@/assets/styles/MessagesScreen.styles";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
+import StoriesBar from "@/components/StoriesBar";
+import StoryViewer from "@/components/StoryViewer";
 
 export default function MessagesScreen() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -58,18 +60,20 @@ export default function MessagesScreen() {
       </View>
 
       {/* Stories */}
+      <StoriesBar onViewStory={(us) => setSelectedStory(us)} />
+      {selectedStory && (
+        <StoryViewer
+          userStory={selectedStory}
+          onClose={() => setSelectedStory(null)}
+        />
+      )}
+
+      {/* Divider */}
+
+      {/* Conversations List */}
 
 
-    </SafeAreaView>
-  );
-}
-          />
-        )}
-      </View>
-
-      {/* Stories */}
-
-
+      
     </SafeAreaView>
   );
 }
