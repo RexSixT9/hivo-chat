@@ -1,4 +1,4 @@
-import { View, Text, FlatList, TouchableOpacity } from "react-native";
+import { View, Text, FlatList, TouchableOpacity, Alert } from "react-native";
 import React, { useState } from "react";
 import { styles } from "@/assets/styles/StoriesBar.styles";
 import { UserStory } from "@/types";
@@ -18,7 +18,10 @@ export default function StoriesBar({ onViewStory }: StoriesBarProps) {
   const pickAndUpload = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      alert("Permission to access media library is required!");
+      Alert.alert(
+        "Permission Denied",
+        "Permission to access media library is required!",
+      );
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -36,7 +39,7 @@ export default function StoriesBar({ onViewStory }: StoriesBarProps) {
     setUploading(true);
     setTimeout(() => {
       setUploading(false);
-      alert("Story uploaded successfully!");
+      Alert.alert("Story uploaded successfully!");
     }, 2000);
   };
 

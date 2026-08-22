@@ -1,10 +1,271 @@
-import { View, Text } from 'react-native'
-import React from 'react'
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  TextInput,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+import React, { useState } from "react";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { styles } from "@/assets/styles/ProfileScreen.styles";
+import { dummyUserProfile } from "@/assets/assets";
+import { Ionicons } from "@expo/vector-icons";
+import { Colors } from "@/constants/Colors";
+import Avatar from "@/components/Avatar";
+import { LinearGradient } from "expo-linear-gradient";
+import * as ImagePicker from "expo-image-picker";
 
-export default function profile() {
+export default function Profile() {
+  const { auth } = { auth: { user: dummyUserProfile } }; // Replace with actual auth context or state
+  const user = auth.user;
+
+  const [editMode, setEditMode] = useState(false);
+  const [profileName, setProfileName] = useState(auth.user?.name || "");
+  const [profileHandle, setProfileHandle] = useState(auth.user?.handle || "");
+  const [profileBio, setProfileBio] = useState(auth.user?.bio || "");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const displayAvatar = avatarUrl || user?.avatar;
+
+  const pickAvatar = async () => {
+    const {status} = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission Denied', 'Permission to access media library is required!');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.7,
+    });
+    if (!result.canceled && result.assets[0]) {
+      setAvatarUrl(result.assets[0].uri);
+    }
+  };
+
+  const saveProfile = async () => {
+    setLoading(true);
+    setTimeout(() => {
+      setEditMode(false);
+      setAvatarUrl(null);
+      setLoading(false);
+    }, 2000);
+  };
+
+  const handleLogout = () => {
+    Alert.alert("Sign Out", "Are you sure you want to sign out?", [
+      {
+        text: "Cancel",
+        style: "cancel",
+      },
+      {
+        text: "Sign Out",
+        style: "destructive",
+        onPress: () => {},
+      },
+    ]);
+  };
+
   return (
-    <View>
-      <Text>profile</Text>
-    </View>
-  )
+    <SafeAreaView edges={["top"]} style={styles.safe}>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        {/* Header */}
+        <View style={styles.header}>
+          <Text style={styles.title}>Profile</Text>
+          {!editMode && (
+            <Pressable onPress={() => setEditMode(true)} style={styles.editBtn}>
+              <Ionicons name="pencil" size={16} color={Colors.primary} />
+              <Text style={styles.editBtnText}>Edit</Text>
+            </Pressable>
+          )}
+        </View>
+
+        {/* Avatar */}
+        <View style={styles.avatarSection}>
+          <Pressable onPress={editMode ? pickAvatar : undefined}>
+            <View style={styles.avatarWrapper}>
+              <Avatar
+                name={user?.name || "User"}
+                src={displayAvatar}
+                size={100}
+              />
+              {editMode && (
+                <View style={styles.cameraOverlay}>
+                  <Ionicons name="camera" size={22} color={Colors.onPrimary} />
+                </View>
+              )}
+            </View>
+          </Pressable>
+
+          {!editMode && (
+            <View style={styles.userInfo}>
+              <Text style={styles.userName}>{user?.name}</Text>
+              <Text style={styles.userHandle}>@{user?.handle}</Text>
+              <Text style={styles.userEmail}>{user?.email}</Text>
+              {user?.bio && <Text style={styles.userBio}>{user?.bio}</Text>}
+            </View>
+          )}
+        </View>
+
+        {/* Edit Form */}
+        {editMode && (
+          <View style={styles.form}>
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>Name</Text>
+              <TextInput
+                style={styles.input}
+                value={profileName}
+                onChangeText={setProfileName}
+                placeholder="Enter your name"
+                placeholderTextColor={Colors.outlineVariant}
+                autoCapitalize="words"
+              />
+            </View>
+
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>Handle</Text>
+              <View style={styles.handleRow}>
+                <Text style={styles.atSign}>@</Text>
+                <TextInput
+                  style={[styles.input, styles.handleInput]}
+                  value={profileHandle}
+                  onChangeText={(v) =>
+                    setProfileHandle(v.toLocaleLowerCase().replace(/\s/g, ""))
+                  }
+                  placeholder="Enter your username"
+                  placeholderTextColor={Colors.outlineVariant}
+                  autoCapitalize="none"
+                />
+              </View>
+            </View>
+
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>Bio</Text>
+              <TextInput
+                style={[styles.input, styles.bioInput]}
+                value={profileBio}
+                onChangeText={setProfileBio}
+                placeholder="Enter your bio"
+                placeholderTextColor={Colors.outlineVariant}
+                multiline
+                numberOfLines={3}
+              />
+            </View>
+
+            <Pressable
+              style={styles.saveWrapper}
+              onPress={saveProfile}
+              disabled={loading}
+            >
+              <LinearGradient
+                colors={[Colors.primary, Colors.primaryContainer]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.saveBtn}
+              >
+                {loading ? (
+                  <ActivityIndicator size="small" color={Colors.onPrimary} />
+                ) : (
+                  <Text style={styles.saveBtnText}>Save Changes</Text>
+                )}
+              </LinearGradient>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setEditMode(false)}
+              style={styles.cancelBtn}
+            >
+              <Text style={styles.cancelBtnText}>Cancel</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* Profile Options */}
+        {!editMode && (
+          <View style={styles.optionsSection}>
+            <Pressable style={styles.optionRow}>
+              <View style={styles.optionIcon}>
+                <Ionicons
+                  name="settings-outline"
+                  size={20}
+                  color={Colors.outlineVariant}
+                />
+              </View>
+              <Text style={styles.optionText}>Settings</Text>
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={Colors.outlineVariant}
+              />
+            </Pressable>
+
+            <Pressable style={styles.optionRow}>
+              <View style={styles.optionIcon}>
+                <Ionicons
+                  name="notifications-outline"
+                  size={20}
+                  color={Colors.outlineVariant}
+                />
+              </View>
+              <Text style={styles.optionText}>Notifications</Text>
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={Colors.outlineVariant}
+              />
+            </Pressable>
+
+            <Pressable style={styles.optionRow}>
+              <View style={styles.optionIcon}>
+                <Ionicons
+                  name="shield-outline"
+                  size={20}
+                  color={Colors.outlineVariant}
+                />
+              </View>
+              <Text style={styles.optionText}>Privacy & Security</Text>
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={Colors.outlineVariant}
+              />
+            </Pressable>
+
+            <Pressable style={styles.optionRow}>
+              <View style={styles.optionIcon}>
+                <Ionicons
+                  name="help-circle-outline"
+                  size={20}
+                  color={Colors.outlineVariant}
+                />
+              </View>
+              <Text style={styles.optionText}>Help & Support</Text>
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={Colors.outlineVariant}
+              />
+            </Pressable>
+          </View>
+        )}
+
+        {/* Sign Out */}
+        <View style={styles.signOutSection}>
+          <Pressable style={styles.signOutBtn} onPress={handleLogout}>
+            <Ionicons
+              name="log-out-outline"
+              size={18}
+              color={Colors.outlineVariant}
+            />
+            <Text style={styles.signOutText}>Sign Out</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
 }

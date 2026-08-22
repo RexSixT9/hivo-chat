@@ -43,6 +43,6 @@ export const styles = StyleSheet.create({
     divider: { height: 1, backgroundColor: Colors.surfaceHigh, marginTop: 4 },
     listContent: { paddingHorizontal: 8, paddingBottom: 20, paddingTop: 6 },
     empty: { alignItems: "center", paddingTop: 60, gap: 8 },
-    emptyTitle: { fontSize: 16, fontWeight: "700", color: Colors.onSurface },
-    emptySubtitle: { fontSize: 13, color: Colors.onSurfaceVariant },
+    emptyTitle: { fontSize: 16, fontWeight: "700", color: Colors.onSurface, textAlign: "center" },
+    emptySubtitle: { fontSize: 13, color: Colors.onSurfaceVariant, textAlign: "center", maxWidth: 260 },
 });
