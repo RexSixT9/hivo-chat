@@ -1,5 +1,12 @@
-import { View, Text, TextInput, Pressable } from "react-native";
-import { useState } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  ActivityIndicator,
+  FlatList,
+} from "react-native";
+import { useEffect, useState } from "react";
 import { Conversation, UserStory } from "@/types";
 import { useRouter } from "expo-router";
 import { dummyConversationData } from "@/assets/assets";
@@ -9,6 +16,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
 import StoriesBar from "@/components/StoriesBar";
 import StoryViewer from "@/components/StoryViewer";
+import ConvoItem from "@/components/ConvoItem";
 
 export default function MessagesScreen() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -24,6 +32,22 @@ export default function MessagesScreen() {
       setConversations(dummyConversationData as any);
       setLoading(false);
     }, 1000);
+  };
+
+  useEffect(() => {
+    fetchConversations();
+  }, []);
+
+  const lowerSearch = search.toLowerCase();
+  const filtered = search
+    ? conversations.filter((convo) => {
+        const name = convo.participant?.name?.toLowerCase() || "";
+        const handle = convo.participant?.handle?.toLowerCase() || "";
+        return name.includes(lowerSearch) || handle.includes(lowerSearch);
+      })
+    : conversations;
+  const openConversation = (convo: Conversation) => {
+    router.push(`/chat/${convo._id}`);
   };
 
   return (
@@ -69,11 +93,43 @@ export default function MessagesScreen() {
       )}
 
       {/* Divider */}
+      <View style={styles.divider} />
 
       {/* Conversations List */}
-
-
-      
+      {loading ? (
+        <ActivityIndicator
+          size="large"
+          color={Colors.primary}
+          style={{ marginTop: 40 }}
+        />
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={(item) => item._id}
+          contentContainerStyle={styles.listContent}
+          renderItem={({ item }) => (
+            <ConvoItem
+              convo={item}
+              onPress={() => openConversation(item)}
+              selected={false}
+            />
+          )}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Ionicons
+                name="chatbubble-ellipses-outline"
+                size={44}
+                color={Colors.outlineVariant}
+              />
+              <Text style={styles.emptyTitle}>No conversations found.</Text>
+              <Text style={styles.emptySubtitle}>
+                Start a new conversation by searching for users or creating a
+                new chat.
+              </Text>
+            </View>
+          }
+        />
+      )}
     </SafeAreaView>
   );
 }
