@@ -260,7 +260,7 @@ export default function Profile() {
             <Ionicons
               name="log-out-outline"
               size={18}
-              color={Colors.outlineVariant}
+              color={Colors.error}
             />
             <Text style={styles.signOutText}>Sign Out</Text>
           </Pressable>
