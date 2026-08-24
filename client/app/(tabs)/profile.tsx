@@ -7,18 +7,18 @@ import {
   ActivityIndicator,
   Alert,
 } from "react-native";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { styles } from "@/assets/styles/ProfileScreen.styles";
-import { dummyUserProfile } from "@/assets/assets";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
 import Avatar from "@/components/Avatar";
 import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
+import { api, useAppContext } from "@/context/AppContext";
 
 export default function Profile() {
-  const { auth } = { auth: { user: dummyUserProfile } }; // Replace with actual auth context or state
+  const { auth, logout, updateUser } = useAppContext();
   const user = auth.user;
 
   const [editMode, setEditMode] = useState(false);
@@ -27,13 +27,19 @@ export default function Profile() {
   const [profileBio, setProfileBio] = useState(auth.user?.bio || "");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [savedAvatar, setSavedAvatar] = useState<string | null>(
+    user?.avatar || null,
+  );
 
-  const displayAvatar = avatarUrl || user?.avatar;
+  const displayAvatar = avatarUrl || savedAvatar || user?.avatar;
 
   const pickAvatar = async () => {
-    const {status} = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Permission Denied', 'Permission to access media library is required!');
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert(
+        "Permission Denied",
+        "Permission to access media library is required!",
+      );
       return;
     }
 
@@ -50,11 +56,44 @@ export default function Profile() {
 
   const saveProfile = async () => {
     setLoading(true);
-    setTimeout(() => {
-      setEditMode(false);
-      setAvatarUrl(null);
+
+    try {
+      const formData = new FormData();
+      formData.append("name", profileName);
+      formData.append("handle", profileHandle);
+      formData.append("bio", profileBio);
+      if (avatarUrl) {
+        const avatarFile = {
+          uri: avatarUrl,
+          name: "avatar.jpg",
+          type: "image/jpeg",
+        } as any;
+        formData.append("avatar", avatarFile);
+      }
+
+      const { data } = await api.put("/api/users/profile", formData, {
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
+      });
+      if (data.success) {
+        await updateUser(data.user);
+        if (data.user.avatar) {
+          setSavedAvatar(data.user.avatar);
+        }
+        Alert.alert("Success", "Profile updated successfully!");
+        setEditMode(false);
+        setAvatarUrl(null);
+      }
+    } catch (err: any) {
+      console.error("Error saving profile:", err);
+      Alert.alert(
+        "Error",
+        err.response?.data?.message || "Failed to update profile.",
+      );
+    } finally {
       setLoading(false);
-    }, 2000);
+    }
   };
 
   const handleLogout = () => {
@@ -66,10 +105,29 @@ export default function Profile() {
       {
         text: "Sign Out",
         style: "destructive",
-        onPress: () => {},
+        onPress: logout,
       },
     ]);
   };
+
+  const getUser = async () => {
+    try {
+      const { data } = await api.get("/api/users/profile");
+      setProfileName(data.user.name);
+      setProfileHandle(data.user.handle);
+      setProfileBio(data.user.bio);
+      if (data.user.avatar) {
+        setSavedAvatar(data.user.avatar);
+        setAvatarUrl(null);
+      }
+    } catch (err: any) {
+      console.error("Error fetching user profile:", err);
+    }
+  };
+
+  useEffect(() => {
+    getUser();
+  }, []);
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safe}>
@@ -104,10 +162,10 @@ export default function Profile() {
 
           {!editMode && (
             <View style={styles.userInfo}>
-              <Text style={styles.userName}>{user?.name}</Text>
-              <Text style={styles.userHandle}>@{user?.handle}</Text>
+              <Text style={styles.userName}>{profileName}</Text>
+              <Text style={styles.userHandle}>@{profileHandle}</Text>
               <Text style={styles.userEmail}>{user?.email}</Text>
-              {user?.bio && <Text style={styles.userBio}>{user?.bio}</Text>}
+              {profileBio && <Text style={styles.userBio}>{profileBio}</Text>}
             </View>
           )}
         </View>
@@ -177,7 +235,10 @@ export default function Profile() {
             </Pressable>
 
             <Pressable
-              onPress={() => setEditMode(false)}
+              onPress={() => {
+                setEditMode(false);
+                setAvatarUrl(null);
+              }}
               style={styles.cancelBtn}
             >
               <Text style={styles.cancelBtnText}>Cancel</Text>
@@ -257,11 +318,7 @@ export default function Profile() {
         {/* Sign Out */}
         <View style={styles.signOutSection}>
           <Pressable style={styles.signOutBtn} onPress={handleLogout}>
-            <Ionicons
-              name="log-out-outline"
-              size={18}
-              color={Colors.outlineVariant}
-            />
+            <Ionicons name="log-out-outline" size={18} color={Colors.error} />
             <Text style={styles.signOutText}>Sign Out</Text>
           </Pressable>
         </View>
