@@ -7,6 +7,7 @@ import {
   TextInput,
   Pressable,
   ActivityIndicator,
+  Alert,
 } from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
@@ -16,10 +17,15 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Colors } from "@/constants/Colors";
 import { SvgXml } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
+import { useClerk, useSignIn, useSignUp } from "@clerk/expo";
 
 type Mode = "login" | "register";
 
 export default function AuthScreen() {
+  const { signIn } = useSignIn();
+  const { signUp } = useSignUp();
+  const { setActive } = useClerk();
+
   const [mode, setMode] = useState<Mode>("login");
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
@@ -28,23 +34,128 @@ export default function AuthScreen() {
   const [verificationCode, setVerificationCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [verifyingMode, setVerifyingMode] = useState<
+    "login" | "login_mfa" | "register"
+  >("register");
 
   const router = useRouter();
 
   const handleSubmit = async () => {
+    if (!email.trim() || !password.trim())
+      return Alert.alert("Validation", "Please fill in all required fields.");
+    if (mode === "register" && (!name.trim() || !handle.trim()))
+      return Alert.alert("Validation", "Please fill in all required fields.");
     setLoading(true);
-    setTimeout(() => {
+    try {
+      if (mode === "login") {
+        if (!signIn) return;
+        const result = await signIn.create({
+          identifier: email,
+          password: password,
+        });
+        if (result.error) {
+          throw new Error(result.error.message);
+        }
+        if (signIn.status === "complete") {
+          await setActive({ session: signIn.createdSessionId });
+          router.replace("/(tabs)");
+        } else if (signIn.status === "needs_first_factor" && signIn.emailCode) {
+          await signIn.emailCode.sendCode();
+          setVerifyingMode("login");
+          setVerifying(true);
+        } else if (signIn.status === "needs_second_factor" && signIn.mfa) {
+          await signIn.mfa.sendEmailCode();
+          setVerifyingMode("login_mfa");
+          setVerifying(true);
+        }
+      } else {
+        if (!signUp) return;
+        const spaceIdx = name.trim().indexOf(" ");
+        const firstName =
+          spaceIdx !== -1 ? name.trim().substring(0, spaceIdx) : name.trim();
+        const lastName =
+          spaceIdx !== -1 ? name.trim().substring(spaceIdx + 1) : "";
+        const result = await signUp.create({
+          emailAddress: email,
+          password: password,
+          firstName: firstName,
+          lastName: lastName,
+          username: handle.toLowerCase().replace(/\s/g, ""),
+        });
+        if (result.error) {
+          throw new Error(result.error.message);
+        }
+        const sendResult = await signUp.verifications.sendEmailCode();
+        if (sendResult.error) {
+          throw new Error(sendResult.error.message);
+        }
+        setVerifyingMode("register");
+        setVerifying(true);
+      }
+    } catch (error: any) {
+      console.error("Error during authentication:", error);
+      Alert.alert(
+        "Authentication Error",
+        error instanceof Error ? error.message : "An unknown error occurred.",
+      );
+    } finally {
       setLoading(false);
-      setVerifying(true);
-    }, 1500);
+    }
   };
 
   const handleVerify = async () => {
+    if (!verificationCode.trim())
+      return Alert.alert("Validation", "Please enter the verification code.");
     setLoading(true);
-    setTimeout(() => {
+    try {
+      if (verifyingMode === "register") {
+        if (!signUp) return;
+        const result = await signUp.verifications.verifyEmailCode({
+          code: verificationCode,
+        });
+        if (result.error) {
+          throw new Error(result.error.message);
+        }
+        if (signUp.status === "complete") {
+          await setActive({ session: signUp.createdSessionId });
+          router.replace("/(tabs)");
+        } else {
+          Alert.alert(
+            "Verification Error",
+            "Please check your email for the verification code and try again.",
+          );
+        }
+      } else {
+        if (!signIn) return;
+        if (verifyingMode === "login_mfa") {
+          if (!signIn) return;
+          await signIn.mfa.verifyEmailCode({
+            code: verificationCode,
+          });
+        } else {
+          await signIn.emailCode.verifyCode({
+            code: verificationCode,
+          });
+        }
+        if (signIn.status === "complete") {
+          await setActive({ session: signIn.createdSessionId });
+          router.replace("/(tabs)");
+        } else {
+          Alert.alert(
+            "Verification Error",
+            "Please check your email for the verification code and try again.",
+          );
+        }
+      }
+    } catch (error: any) {
+      console.error("Error during verification:", error);
+      Alert.alert(
+        "Verification Error",
+        error instanceof Error ? error.message : "An unknown error occurred.",
+      );
+    } finally {
       setLoading(false);
-      router.replace("/");
-    }, 1500);
+    }
   };
 
   const svgMarkup = `<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M54 0c5.523 0 10 4.477 10 10v44c0 5.523-4.477 10-10 10H37.871C35.368 46.753 41.8 29.002 55.437 17.423a52 52 0 0 0-8.057 3.847C31.593 30.553 22.59 46.956 22.043 64H10c-1.127 0-2.21-.19-3.222-.533-.18-3.525.037-7.127.692-10.75 4.105-22.71 23.963-38.605 46.276-38.46a47 47 0 0 0-7.84-2.128C27.81 8.858 10.266 16.473 0 30.304V10C0 4.477 4.477 0 10 0z" fill="#fff"/></svg>`;
