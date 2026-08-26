@@ -1,8 +1,8 @@
 import { Platform } from "react-native";
 
 const HOST = Platform.select({
-  ios: "10.86.75.129",
-  android: "10.86.75.129",
+  ios: "192.168.1.4",
+  android: "192.168.1.4",
   default: "localhost",
 });
 

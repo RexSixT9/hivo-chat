@@ -1,10 +1,11 @@
 import "dotenv/config";
-import express, { Request, Response } from "express";
+import express, { NextFunction, Request, Response } from "express";
 import cors from "cors";
 import { connectDB } from "./config/db.js";
-import { clerkMiddleware } from '@clerk/express'
+import { clerkMiddleware } from "@clerk/express";
 import mongoose from "mongoose";
 import userRouter from "./routes/user.route.js";
+import messageRouter from "./routes/message.routes.js";
 
 const app = express();
 
@@ -28,12 +29,14 @@ app.get("/", (_req: Request, res: Response) => {
   });
 });
 app.use("/api/users", userRouter);
+app.use("/api/messages", messageRouter);
 
 // 404 handler
-app.use((_req: Request, res: Response) => {
+app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  console.error(err.stack);
   res.status(404).json({
     success: false,
-    message: "Route Not Found",
+    message: err?.message || "Something went wrong",
   });
 });
 
