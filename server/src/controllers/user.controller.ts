@@ -3,6 +3,7 @@ import { AuthRequest } from "../middlewares/auth.middleware.js";
 import User from "../models/user.model.js";
 import { getCloudinary } from "../config/cloudinary.js";
 import { Readable } from "stream";
+import { broadcastUserUpdate } from "../socket/socketManager.js";
 
 // Get all users
 export const getUsers = async (req: AuthRequest, res: Response) => {
@@ -105,6 +106,11 @@ export const updateCurrentUserProfile = async (
   const updatedUser = await User.findByIdAndUpdate(req.user!.id, updateData, {
     returnDocument: "after",
   });
+
+  // Broadcast the updated user profile to all connected clients
+  if (updatedUser){
+    broadcastUserUpdate(updatedUser);
+  }
 
   res.status(200).json({ success: true, user: updatedUser });
 };

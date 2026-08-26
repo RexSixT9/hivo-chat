@@ -4,6 +4,7 @@ import Conversation from "../models/conversation.model.js";
 import { getCloudinary } from "../config/cloudinary.js";
 import { Readable } from "stream";
 import Message from "../models/message.model.js";
+import { handleConversationEvent } from "../socket/socketManager.js";
 
 // Helper: find a conversation by participants
 async function findConversationByParticipants(
@@ -225,7 +226,11 @@ export const deleteConversation = async (req: AuthRequest, res: Response) => {
     }
 
     // Notify the other participant about the deletion (if needed)
-
+    await handleConversationEvent(userId, String(conversationId), {
+      type: "chat_deleted",
+      conversationId,
+    });
+    await Message.deleteMany({ conversationId });
     await Conversation.findByIdAndDelete(conversationId);
 
     res.json({ success: true, message: "Conversation deleted successfully" });
