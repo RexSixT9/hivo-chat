@@ -1,4 +1,4 @@
-import mongoose from "mongoose";
+import { model, Model, Schema } from "mongoose";
 
 export interface IUser {
   _id: string;
@@ -13,7 +13,7 @@ export interface IUser {
   updatedAt?: Date;
 }
 
-const userSchema = new mongoose.Schema<IUser>(
+const userSchema = new Schema<IUser>(
   {
     _id: { type: String, required: true },
     name: { type: String, required: true, trim: true },
@@ -33,6 +33,6 @@ const userSchema = new mongoose.Schema<IUser>(
   { timestamps: true },
 );
 
-const User = mongoose.model<IUser>("User", userSchema);
+const User: Model<IUser> = model<IUser>("User", userSchema);
 
 export default User;

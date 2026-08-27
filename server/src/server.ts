@@ -1,10 +1,13 @@
 import "dotenv/config";
-import express, { Request, Response } from "express";
+import express, { NextFunction, Request, Response } from "express";
 import cors from "cors";
 import { connectDB } from "./config/db.js";
-import { clerkMiddleware } from '@clerk/express'
-import mongoose from "mongoose";
+import { clerkMiddleware } from "@clerk/express";
 import userRouter from "./routes/user.route.js";
+import messageRouter from "./routes/message.routes.js";
+import storyRouter from "./routes/story.routes.js";
+import http from "http";
+import { initializeSocketServer } from "./socket/socketManager.js";
 
 const app = express();
 
@@ -27,16 +30,24 @@ app.get("/", (_req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
   });
 });
+
 app.use("/api/users", userRouter);
+app.use("/api/messages", messageRouter);
+app.use("/api/stories", storyRouter);
 
 // 404 handler
-app.use((_req: Request, res: Response) => {
+app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  console.error(err.stack);
   res.status(404).json({
     success: false,
-    message: "Route Not Found",
+    message: err?.message || "Something went wrong",
   });
 });
 
-app.listen(port, () => {
+// HTTP server attach websocket server
+const server  = http.createServer(app);
+initializeSocketServer(server);
+
+server.listen(port, () => {
   console.log(`Server is running at http://localhost:${port}`);
 });
