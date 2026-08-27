@@ -9,7 +9,6 @@ import {
 import { useEffect, useState } from "react";
 import { Conversation, UserStory } from "@/types";
 import { useRouter } from "expo-router";
-import { dummyConversationData } from "@/assets/assets";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { styles } from "@/assets/styles/MessagesScreen.styles";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,21 +16,43 @@ import { Colors } from "@/constants/Colors";
 import StoriesBar from "@/components/StoriesBar";
 import StoryViewer from "@/components/StoryViewer";
 import ConvoItem from "@/components/ConvoItem";
+import { api, useAppContext } from "@/context/AppContext";
 
 export default function MessagesScreen() {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
   const [search, setSearch] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [selectedStory, setSelectedStory] = useState<UserStory | null>(null);
+
+  const {
+    setSelectedConversation,
+    selectedConversation,
+    conversations,
+    setConversations,
+  } = useAppContext();
 
   const router = useRouter();
 
   const fetchConversations = async () => {
     setLoading(true);
-    setTimeout(() => {
-      setConversations(dummyConversationData as any);
+    try {
+      await api
+        .get<{ success: boolean; conversations: Conversation[] }>(
+          "/api/messages/conversations",
+        )
+        .then(({ data }) => {
+          if (data.success) {
+            setConversations(data.conversations);
+          }
+          setLoading(false);
+        })
+        .catch(() => {
+          setTimeout(fetchConversations, 2000);
+        });
+    } catch (error) {
+      console.error("Error fetching conversations:", error);
+    } finally {
       setLoading(false);
-    }, 1000);
+    }
   };
 
   useEffect(() => {
@@ -46,7 +67,9 @@ export default function MessagesScreen() {
         return name.includes(lowerSearch) || handle.includes(lowerSearch);
       })
     : conversations;
+
   const openConversation = (convo: Conversation) => {
+    setSelectedConversation(convo);
     router.push(`/chat/${convo._id}`);
   };
 

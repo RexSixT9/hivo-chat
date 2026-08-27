@@ -13,13 +13,6 @@ import {
 import React, { useEffect, useRef, useState } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { styles } from "@/assets/styles/ChatScreen.styles";
-import { useRouter } from "expo-router";
-import {
-  dummyConversationData,
-  dummyMessages,
-  dummyUserProfile,
-  dummyUsers,
-} from "@/assets/assets";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
 import { formatTime } from "@/utils/formatTime";
@@ -27,27 +20,55 @@ import Avatar from "@/components/Avatar";
 import Bubble from "@/components/Bubble";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
+import { api, useAppContext } from "@/context/AppContext";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { Message } from "@/types";
 
 export default function ChatScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  let { auth, messages, users, selectedConversation, typingUsers } = {
-    auth: { user: dummyUserProfile },
-    messages: dummyMessages,
-    users: dummyUsers,
-    selectedConversation: dummyConversationData[0],
-    typingUsers: {
-      [dummyUsers[0]._id]: true,
-    },
-  };
+  let {
+    auth,
+    messages,
+    users,
+    selectedConversation,
+    typingUsers,
+    setConversations,
+    setSelectedConversation,
+    setMessages,
+    sendWsEvent,
+  } = useAppContext();
 
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+  const [mediaMime, setMediaMime] = useState<string>("image/jpeg");
+  const [mediaName, setMediaName] = useState<string>("media.jpg");
 
   const flatListRef = useRef<FlatList>(null);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const partner = selectedConversation?.participant;
+
+  useEffect(() => {
+    if (!id) return;
+    setLoading(true);
+    const fetcMessages = async () => {
+      api
+        .get(`/api/messages/conversations/${id}/messages`)
+        .then(({ data }) => {
+          if (data.success) {
+            setMessages(data.messages);
+            setLoading(false);
+          }
+        })
+        .catch(() => {
+          setTimeout(fetcMessages, 2000);
+        });
+    };
+    fetcMessages();
+  }, []);
 
   useEffect(() => {
     if (messages.length > 0) {
@@ -58,7 +79,38 @@ export default function ChatScreen() {
   }, [messages]);
 
   const deleteChat = (conversationId: string) => {
-    console.log(`Deleting chat with conversationId: ${conversationId}`);
+    const msg =
+      "Are you sure you want to delete this conversation? This action cannot be undone.";
+    Alert.alert("Delete Conversation", msg, [
+      {
+        text: "Cancel",
+        style: "cancel",
+      },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            const { data } = await api.delete(
+              `/api/messages/conversations/${selectedConversation?._id}`,
+            );
+            if (data.success) {
+              setConversations((prev) =>
+                prev.filter((c) => c._id !== selectedConversation?._id),
+              );
+              setSelectedConversation(null);
+              router.back();
+            }
+          } catch (error) {
+            Alert.alert(
+              "Error",
+              "Failed to delete the conversation. Please try again.",
+            );
+            console.error("Error deleting conversation:", error);
+          }
+        },
+      },
+    ]);
   };
 
   const pickMedia = async () => {
@@ -77,29 +129,67 @@ export default function ChatScreen() {
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
-      if (asset.type === "video" && asset.duration && asset.duration > 60) {
-        Alert.alert(
-          "Video Too Long",
-          "The selected video is longer than 60 seconds.",
-        );
-        return;
-      }
       setMediaUrl(asset.uri);
+      setMediaMime(asset.mimeType || "image/jpeg");
+      setMediaName(
+        asset.fileName ||
+          (asset.mimeType?.startsWith("image") ? "photo.jpg" : "video.mp4"),
+      );
     }
   };
 
   const handleTyping = (input: string) => {
     setText(input);
+    const target = { receiverId: partner?._id };
+    if (!target.receiverId) return;
+    sendWsEvent({ type: "typing", isTyping: true, ...target });
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    typingTimerRef.current = setTimeout(() => {
+      sendWsEvent({ type: "typing", isTyping: false, ...target });
+    }, 1500);
   };
 
   const sendMessage = async () => {
     if ((!text.trim() && !mediaUrl) || !selectedConversation) return;
     setSending(true);
-    setTimeout(() => {
-      setSending(false);
-      setText("");
-      setMediaUrl(null);
-    }, 500);
+    try {
+      const formData = new FormData();
+      formData.append("receiverId", partner!._id);
+      if (text.trim()) {
+        formData.append("text", text.trim());
+      }
+      if (mediaUrl) {
+        formData.append("file", {
+          uri: mediaUrl,
+          type: mediaMime,
+          name: mediaName,
+        } as any);
+      }
+
+      const { data } = await api.post<{ success: boolean; message: Message }>(
+        "/api/messages/send",
+        formData,
+        {
+          headers: {
+            "Content-Type": "multipart/form-data",
+          },
+        },
+      );
+      if (data.success) {
+        setMessages((prev) => [...prev, data.message]);
+        const target = { receiverId: partner!._id };
+        sendWsEvent({ type: "message", payload: data.message, ...target });
+        setText("");
+        setMediaUrl(null);
+      }
+    } catch (error: any) {
+      Alert.alert(
+        "Error",
+        error.response?.data?.message || "Failed to send the message.",
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   const typingEntries = Object.entries(typingUsers).filter(
@@ -246,7 +336,7 @@ export default function ChatScreen() {
               const user = users.find((u) => u._id === userId) || partner;
               return (
                 <Text key={userId} style={styles.typingText}>
-                  {user.name || "Someone"} is typing...
+                  {user?.name || "Someone"} is typing...
                 </Text>
               );
             })}

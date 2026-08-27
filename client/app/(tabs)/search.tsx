@@ -5,16 +5,17 @@ import {
   TextInput,
   ActivityIndicator,
   FlatList,
+  Alert,
 } from "react-native";
 import React, { useEffect, useState } from "react";
-import type { User as IUser } from "@/types";
+import type { Conversation, User as IUser } from "@/types";
 import { useRouter } from "expo-router";
-import { dummyUsers } from "@/assets/assets";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { styles } from "@/assets/styles/SearchScreen.styles";
 import { Colors } from "@/constants/Colors";
 import { Ionicons } from "@expo/vector-icons";
 import Avatar from "@/components/Avatar";
+import { api, useAppContext } from "@/context/AppContext";
 
 export default function Search() {
   const [search, setSearch] = useState<string>("");
@@ -23,12 +24,27 @@ export default function Search() {
 
   const router = useRouter();
 
+  const { setConversations, setSelectedConversation } = useAppContext();
+
   const fetchUsers = async () => {
     setLoading(true);
-    setTimeout(() => {
-      setUsers(dummyUsers);
+    try {
+      const endpoint = search
+        ? `/api/users/search?query=${encodeURIComponent(search)}`
+        : "/api/users";
+      const { data } = await api.get<{ success: boolean; users: IUser[] }>(
+        endpoint,
+      );
+      if (data.success) {
+        setUsers(data.users);
+      }
       setLoading(false);
-    }, 1000);
+    } catch (error: any) {
+      console.error("Error fetching users:", error);
+      setTimeout(fetchUsers, 2000);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -36,8 +52,25 @@ export default function Search() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const startChat = (user: IUser) => {
-    router.push(`/chat/${user._id}`);
+  const startChat = async (user: IUser) => {
+    try {
+      const { data } = await api.get<{
+        success: boolean;
+        conversation: Conversation;
+      }>(`/api/messages/conversations/with/${user._id}`);
+      if (data.success) {
+        setSelectedConversation(data.conversation);
+      }
+      setConversations((prev) =>
+        prev.some((c) => c._id === data.conversation._id)
+          ? prev
+          : [...prev, data.conversation],
+      );
+      router.push(`/chat/${data.conversation._id}`);
+    } catch (error) {
+      console.error("Error starting chat:", error);
+      Alert.alert("Error", "Failed to start chat. Please try again later.");
+    }
   };
 
   return (

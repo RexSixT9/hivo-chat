@@ -10,14 +10,11 @@ import { authMiddleware } from "../middlewares/auth.middleware.js";
 
 const userRouter = Router();
 
+userRouter.use(authMiddleware);
+
 userRouter.get("/", getUsers);
 userRouter.get("/search", searchUsers);
-userRouter.get("/profile", authMiddleware, getCurrentUserProfile);
-userRouter.put(
-  "/profile",
-  upload.single("avatar"),
-  authMiddleware,
-  updateCurrentUserProfile,
-);
+userRouter.get("/profile", getCurrentUserProfile);
+userRouter.put("/profile", upload.single("avatar"), updateCurrentUserProfile);
 
 export default userRouter;
