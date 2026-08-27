@@ -1,5 +1,6 @@
-import { View, Text, Pressable, Linking, Image } from "react-native";
-import React from "react";
+import { View, Text, Pressable } from "react-native";
+import React, { useState } from "react";
+import { Image } from "expo-image";
 import { Message } from "@/types";
 import { styles } from "@/assets/styles/Bubble.styles";
 import { LinearGradient } from "expo-linear-gradient";
@@ -7,6 +8,8 @@ import { Colors } from "@/constants/Colors";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { formatTime } from "@/utils/formatTime";
 import { Ionicons } from "@expo/vector-icons";
+import Lightbox from "./Lightbox";
+import { withImageWidth } from "@/utils/cloudinaryUrl";
 
 interface BubbleProps {
   msg: Message;
@@ -35,18 +38,30 @@ export default function Bubble({ msg, isMine }: BubbleProps) {
 }
 
 function BubbleContent({ msg, isMine }: BubbleProps) {
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
   return (
     <View>
       {msg.mediaUrl && (
         <View style={styles.mediaWrapper}>
           {msg.mediaType === "image" ? (
-            <Pressable onPress={() => Linking.openURL(msg.mediaUrl!)}>
-              <Image
-                source={{ uri: msg.mediaUrl }}
-                style={styles.mediaImage}
-                resizeMode="cover"
-              />
-            </Pressable>
+            <>
+              <Pressable onPress={() => setLightboxOpen(true)}>
+                <Image
+                  source={{ uri: withImageWidth(msg.mediaUrl!, 360) }}
+                  style={styles.mediaImage}
+                  contentFit="cover"
+                  transition={120}
+                  cachePolicy="memory-disk"
+                />
+              </Pressable>
+              {lightboxOpen && (
+                <Lightbox
+                  uri={msg.mediaUrl!}
+                  onClose={() => setLightboxOpen(false)}
+                />
+              )}
+            </>
           ) : (
             <VideoPlayers uri={msg.mediaUrl!} style={styles.mediaVideo} />
           )}

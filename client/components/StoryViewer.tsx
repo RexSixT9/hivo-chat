@@ -1,5 +1,6 @@
-import { View, Animated, Modal, Text, Pressable, Image } from "react-native";
-import React, { useEffect, useRef, useState } from "react";
+import { View, Animated, Modal, Text, Pressable } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Image } from "expo-image";
 import { UserStory } from "@/types";
 import { styles } from "@/assets/styles/StoryViewer.styles";
 import Avatar from "./Avatar";
@@ -11,48 +12,71 @@ interface Props {
   onClose: () => void;
 }
 
-const STORY_DURATION = 3000; // 5 seconds
+const IMAGE_STORY_DURATION_MS = 5000;
 
 export default function StoryViewer({ userStory, onClose }: Props) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const progressAnimation = useRef(new Animated.Value(0)).current;
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const currentIndexRef = useRef(0);
+  currentIndexRef.current = currentIndex;
 
   const story = userStory.stories[currentIndex];
-  const startProgress = () => {
+
+  const goNext = useCallback(() => {
+    animationRef.current?.stop();
     progressAnimation.setValue(0);
-    animationRef.current = Animated.timing(progressAnimation, {
+    const index = currentIndexRef.current;
+    if (index < userStory.stories.length - 1) {
+      setCurrentIndex(index + 1);
+    } else {
+      onClose();
+    }
+  }, [progressAnimation, onClose, userStory.stories.length]);
+
+  const goPrev = useCallback(() => {
+    animationRef.current?.stop();
+    progressAnimation.setValue(0);
+    if (currentIndexRef.current > 0) {
+      setCurrentIndex((index) => index - 1);
+    }
+  }, [progressAnimation]);
+
+  const startImageProgress = useCallback(() => {
+    animationRef.current?.stop();
+    progressAnimation.setValue(0);
+    const animation = Animated.timing(progressAnimation, {
       toValue: 1,
-      duration: STORY_DURATION,
+      duration: IMAGE_STORY_DURATION_MS,
       useNativeDriver: false,
     });
-    animationRef.current.start(({ finished }) => {
+    animationRef.current = animation;
+    animation.start(({ finished }) => {
       if (finished) {
         goNext();
       }
     });
-  };
+  }, [goNext, progressAnimation]);
 
+  // Image stories advance on a fixed timer. Video stories drive the progress
+  // bar themselves (see StoryVideoPlayer) and advance when playback ends.
   useEffect(() => {
-    startProgress();
-    return () => animationRef.current?.stop();
-  }, [currentIndex]);
-
-  const goNext = () => {
-    animationRef.current?.stop();
-    if (currentIndex < userStory.stories.length - 1) {
-      setCurrentIndex((i) => i + 1);
-    } else {
-      onClose();
+    if (story.mediaType !== "image") {
+      progressAnimation.setValue(0);
+      return;
     }
-  };
+    startImageProgress();
+    return () => {
+      animationRef.current?.stop();
+    };
+  }, [story._id, story.mediaType, startImageProgress, progressAnimation]);
 
-  const goPrev = () => {
-    animationRef.current?.stop();
-    if (currentIndex > 0) {
-      setCurrentIndex((i) => i - 1);
-    }
-  };
+  const updateProgress = useCallback(
+    (value: number) => {
+      progressAnimation.setValue(value);
+    },
+    [progressAnimation],
+  );
 
   return (
     <Modal visible={true} statusBarTranslucent animationType="fade">
@@ -104,12 +128,21 @@ export default function StoryViewer({ userStory, onClose }: Props) {
 
         {/* Media */}
         {story.mediaType === "video" ? (
-          <StoryVideoPlayer uri={story.mediaUrl} style={styles.media} />
+          <StoryVideoPlayer
+            key={story._id}
+            uri={story.mediaUrl}
+            style={styles.media}
+            onProgress={updateProgress}
+            onEnd={goNext}
+          />
         ) : (
           <Image
+            key={story._id}
             source={{ uri: story.mediaUrl }}
             style={styles.media}
-            resizeMode="contain"
+            contentFit="contain"
+            transition={150}
+            cachePolicy="memory-disk"
           />
         )}
 
@@ -123,10 +156,38 @@ export default function StoryViewer({ userStory, onClose }: Props) {
   );
 }
 
-function StoryVideoPlayer({ uri, style }: { uri: string; style: any }) {
+function StoryVideoPlayer({
+  uri,
+  style,
+  onProgress,
+  onEnd,
+}: {
+  uri: string;
+  style: any;
+  onProgress: (value: number) => void;
+  onEnd: () => void;
+}) {
   const player = useVideoPlayer({ uri }, (p) => {
     p.loop = false;
     p.play();
   });
+
+  useEffect(() => {
+    const timeSub = player.addListener("timeUpdate", (event) => {
+      const duration = player.duration;
+      if (duration > 0) {
+        onProgress(Math.min(1, event.currentTime / duration));
+      }
+    });
+    const endSub = player.addListener("playToEnd", () => {
+      onProgress(1);
+      onEnd();
+    });
+    return () => {
+      timeSub.remove();
+      endSub.remove();
+    };
+  }, [player, onProgress, onEnd]);
+
   return <VideoView player={player} style={style} contentFit="contain" />;
 }

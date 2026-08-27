@@ -7,6 +7,7 @@ import { Colors } from "@/constants/Colors";
 import * as ImagePicker from "expo-image-picker";
 import Avatar from "./Avatar";
 import { api, useAppContext } from "@/context/AppContext";
+import { validateMedia } from "@/utils/mediaValidation";
 
 interface StoriesBarProps {
   onViewStory: (us: UserStory) => void;
@@ -35,10 +36,17 @@ export default function StoriesBar({ onViewStory }: StoriesBarProps) {
     });
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
+
+    const validation = validateMedia(asset, "story");
+    if (!validation.ok) {
+      Alert.alert("Unsupported file", validation.message);
+      return;
+    }
+
     const formData = new FormData();
     formData.append("file", {
       uri: asset.uri,
-      type: asset.mimeType || "image/jpeg",
+      type: validation.mime,
       name: asset.fileName || "story.jpg",
     } as any);
     setUploading(true);

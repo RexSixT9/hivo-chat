@@ -10,6 +10,10 @@ import {
   broadcastConversationMessage,
   handleConversationEvent,
 } from "../socket/socketManager.js";
+import {
+  CHAT_VIDEO_MAX_SECONDS,
+  validateMedia,
+} from "../middlewares/upload.middleware.js";
 
 // Find the 1-on-1 conversation for two users or create it.
 // Retries on duplicate-key collisions to stay safe under concurrent creation.
@@ -104,6 +108,11 @@ export const sendMessage = async (req: AuthRequest, res: Response) => {
   let mediaType: "image" | "video" | undefined;
 
   if (file) {
+    const mediaError = await validateMedia(file, CHAT_VIDEO_MAX_SECONDS);
+    if (mediaError) {
+      return res.status(400).json({ success: false, message: mediaError });
+    }
+
     try {
       const resourceType = file.mimetype.startsWith("video")
         ? "video"

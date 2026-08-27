@@ -24,40 +24,7 @@ import { api, useAppContext } from "@/context/AppContext";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { Message } from "@/types";
-
-// Must stay in sync with server/src/middlewares/upload.middleware.ts
-const ALLOWED_MIME_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/gif",
-  "image/webp",
-  "image/heic",
-  "image/heif",
-  "video/mp4",
-  "video/quicktime",
-  "video/webm",
-  "video/x-m4v",
-];
-
-// Fallback MIME detection from the file name, because some pickers don't
-// report asset.mimeType (especially on Android).
-function mimeFromFileName(name: string): string {
-  const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  const map: Record<string, string> = {
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    png: "image/png",
-    gif: "image/gif",
-    webp: "image/webp",
-    heic: "image/heic",
-    heif: "image/heif",
-    mp4: "video/mp4",
-    mov: "video/quicktime",
-    m4v: "video/x-m4v",
-    webm: "video/webm",
-  };
-  return map[ext] ?? "";
-}
+import { validateMedia } from "@/utils/mediaValidation";
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -190,19 +157,16 @@ export default function ChatScreen() {
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
-      const mime = (asset.mimeType || mimeFromFileName(asset.fileName || "")).toLowerCase();
-      if (!mime || !ALLOWED_MIME_TYPES.includes(mime)) {
-        Alert.alert(
-          "Unsupported file",
-          "Please choose an image (JPG, PNG, GIF, WEBP, HEIC) or a video (MP4, MOV, WebM, M4V).",
-        );
+      const validation = validateMedia(asset, "chat");
+      if (!validation.ok) {
+        Alert.alert("Unsupported file", validation.message);
         return;
       }
       setMediaUrl(asset.uri);
-      setMediaMime(mime);
+      setMediaMime(validation.mime);
       setMediaName(
         asset.fileName ||
-          (mime.startsWith("image") ? "photo.jpg" : "video.mp4"),
+          (validation.mime.startsWith("image") ? "photo.jpg" : "video.mp4"),
       );
     }
   };
