@@ -10,7 +10,7 @@ import {
   TextInput,
   Alert,
 } from "react-native";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { styles } from "@/assets/styles/ChatScreen.styles";
 import { Ionicons } from "@expo/vector-icons";
@@ -22,12 +22,47 @@ import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import { api, useAppContext } from "@/context/AppContext";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect } from "@react-navigation/native";
 import { Message } from "@/types";
+
+// Must stay in sync with server/src/middlewares/upload.middleware.ts
+const ALLOWED_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "video/x-m4v",
+];
+
+// Fallback MIME detection from the file name, because some pickers don't
+// report asset.mimeType (especially on Android).
+function mimeFromFileName(name: string): string {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  const map: Record<string, string> = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    gif: "image/gif",
+    webp: "image/webp",
+    heic: "image/heic",
+    heif: "image/heif",
+    mp4: "video/mp4",
+    mov: "video/quicktime",
+    m4v: "video/x-m4v",
+    webm: "video/webm",
+  };
+  return map[ext] ?? "";
+}
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  let {
+  const {
     auth,
     messages,
     users,
@@ -36,6 +71,7 @@ export default function ChatScreen() {
     setConversations,
     setSelectedConversation,
     setMessages,
+    setActiveConversation,
     sendWsEvent,
   } = useAppContext();
 
@@ -51,30 +87,53 @@ export default function ChatScreen() {
 
   const partner = selectedConversation?.participant;
 
-  useEffect(() => {
-    if (!id) return;
-    setLoading(true);
-    const fetcMessages = async () => {
-      api
-        .get(`/api/messages/conversations/${id}/messages`)
-        .then(({ data }) => {
-          if (data.success) {
+  useFocusEffect(
+    useCallback(() => {
+      if (!id) return;
+      setActiveConversation(id);
+      setMessages([]);
+      setLoading(true);
+
+      let active = true;
+      const fetcMessages = async () => {
+        try {
+          const { data } = await api.get(
+            `/api/messages/conversations/${id}/messages`,
+          );
+          if (active && data.success) {
             setMessages(data.messages);
+          }
+        } catch (error) {
+          console.error("Error fetching messages:", error);
+        } finally {
+          if (active) {
             setLoading(false);
           }
-        })
-        .catch(() => {
-          setTimeout(fetcMessages, 2000);
-        });
+        }
+      };
+      fetcMessages();
+
+      return () => {
+        active = false;
+      };
+    }, [id, setActiveConversation, setMessages]),
+  );
+
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current) {
+        clearTimeout(typingTimerRef.current);
+      }
+      setActiveConversation(null);
     };
-    fetcMessages();
-  }, []);
+  }, [setActiveConversation]);
 
   useEffect(() => {
     if (messages.length > 0) {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         flatListRef.current?.scrollToEnd({ animated: true });
       }, 100);
+      return () => clearTimeout(timer);
     }
   }, [messages]);
 
@@ -92,13 +151,15 @@ export default function ChatScreen() {
         onPress: async () => {
           try {
             const { data } = await api.delete(
-              `/api/messages/conversations/${selectedConversation?._id}`,
+              `/api/messages/conversations/${conversationId}`,
             );
             if (data.success) {
               setConversations((prev) =>
-                prev.filter((c) => c._id !== selectedConversation?._id),
+                prev.filter((c) => c._id !== conversationId),
               );
               setSelectedConversation(null);
+              setMessages([]);
+              setActiveConversation(null);
               router.back();
             }
           } catch (error) {
@@ -129,32 +190,49 @@ export default function ChatScreen() {
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
+      const mime = (asset.mimeType || mimeFromFileName(asset.fileName || "")).toLowerCase();
+      if (!mime || !ALLOWED_MIME_TYPES.includes(mime)) {
+        Alert.alert(
+          "Unsupported file",
+          "Please choose an image (JPG, PNG, GIF, WEBP, HEIC) or a video (MP4, MOV, WebM, M4V).",
+        );
+        return;
+      }
       setMediaUrl(asset.uri);
-      setMediaMime(asset.mimeType || "image/jpeg");
+      setMediaMime(mime);
       setMediaName(
         asset.fileName ||
-          (asset.mimeType?.startsWith("image") ? "photo.jpg" : "video.mp4"),
+          (mime.startsWith("image") ? "photo.jpg" : "video.mp4"),
       );
     }
   };
 
   const handleTyping = (input: string) => {
     setText(input);
-    const target = { receiverId: partner?._id };
-    if (!target.receiverId) return;
-    sendWsEvent({ type: "typing", isTyping: true, ...target });
-    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    const conversationId = selectedConversation?._id;
+    if (!conversationId) return;
+    sendWsEvent({ type: "typing", conversationId, isTyping: true });
+    if (typingTimerRef.current) {
+      clearTimeout(typingTimerRef.current);
+    }
     typingTimerRef.current = setTimeout(() => {
-      sendWsEvent({ type: "typing", isTyping: false, ...target });
+      sendWsEvent({ type: "typing", conversationId, isTyping: false });
     }, 1500);
   };
 
   const sendMessage = async () => {
-    if ((!text.trim() && !mediaUrl) || !selectedConversation) return;
+    if (
+      (!text.trim() && !mediaUrl) ||
+      !selectedConversation ||
+      !partner?._id ||
+      sending
+    ) {
+      return;
+    }
     setSending(true);
     try {
       const formData = new FormData();
-      formData.append("receiverId", partner!._id);
+      formData.append("receiverId", partner._id);
       if (text.trim()) {
         formData.append("text", text.trim());
       }
@@ -177,8 +255,6 @@ export default function ChatScreen() {
       );
       if (data.success) {
         setMessages((prev) => [...prev, data.message]);
-        const target = { receiverId: partner!._id };
-        sendWsEvent({ type: "message", payload: data.message, ...target });
         setText("");
         setMediaUrl(null);
       }
@@ -188,7 +264,7 @@ export default function ChatScreen() {
         error.response?.data?.message || "Failed to send the message.",
       );
     } finally {
-      setLoading(false);
+      setSending(false);
     }
   };
 
@@ -258,30 +334,6 @@ export default function ChatScreen() {
         </View>
 
         <View style={styles.headerActions}>
-          <Pressable
-            style={styles.backBtn}
-            onPress={() =>
-              router.push(`/chat/${selectedConversation._id}/call`)
-            }
-          >
-            <Ionicons
-              name="call-outline"
-              size={20}
-              color={Colors.onSurfaceVariant}
-            />
-          </Pressable>
-          <Pressable
-            onPress={() =>
-              router.push(`/chat/${selectedConversation._id}/video`)
-            }
-            style={styles.backBtn}
-          >
-            <Ionicons
-              name="videocam-outline"
-              size={20}
-              color={Colors.onSurfaceVariant}
-            />
-          </Pressable>
           <Pressable
             onPress={() => deleteChat(selectedConversation._id)}
             style={styles.backBtn}

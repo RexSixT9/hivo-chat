@@ -6,7 +6,7 @@ import {
   ActivityIndicator,
   FlatList,
 } from "react-native";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Conversation, UserStory } from "@/types";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -25,39 +25,48 @@ export default function MessagesScreen() {
 
   const {
     setSelectedConversation,
-    selectedConversation,
     conversations,
     setConversations,
   } = useAppContext();
 
   const router = useRouter();
+  const retryRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  const fetchConversations = async () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const fetchConversations = useCallback(async () => {
     setLoading(true);
     try {
-      await api
-        .get<{ success: boolean; conversations: Conversation[] }>(
-          "/api/messages/conversations",
-        )
-        .then(({ data }) => {
-          if (data.success) {
-            setConversations(data.conversations);
-          }
-          setLoading(false);
-        })
-        .catch(() => {
-          setTimeout(fetchConversations, 2000);
-        });
+      const { data } = await api.get<{
+        success: boolean;
+        conversations: Conversation[];
+      }>("/api/messages/conversations");
+      if (data.success) {
+        setConversations(data.conversations);
+      }
+      retryRef.current = 0;
+      setLoading(false);
     } catch (error) {
       console.error("Error fetching conversations:", error);
-    } finally {
-      setLoading(false);
+      // Retry a few times with backoff, then give up rather than looping forever.
+      if (mountedRef.current && retryRef.current < 3) {
+        retryRef.current += 1;
+        setTimeout(fetchConversations, 2000 * retryRef.current);
+      } else {
+        setLoading(false);
+      }
     }
-  };
+  }, [setConversations]);
 
   useEffect(() => {
     fetchConversations();
-  }, []);
+  }, [fetchConversations]);
 
   const lowerSearch = search.toLowerCase();
   const filtered = search

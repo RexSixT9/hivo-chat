@@ -34,6 +34,6 @@ export const styles = StyleSheet.create({
     nameRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
     userName: { fontSize: 16, fontWeight: "600", color: Colors.onSurface },
     userHandle: { fontSize: 12, fontWeight: "500", color: Colors.primary },
-    userEmail: { fontSize: 14, color: Colors.onSurfaceVariant, marginTop: 2 },
+    userBio: { fontSize: 14, color: Colors.onSurfaceVariant, marginTop: 2 },
     empty: { textAlign: "center", marginTop: 60, color: Colors.onSurfaceVariant, fontSize: 14 },
 });

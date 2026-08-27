@@ -4,6 +4,9 @@ import { Conversation } from "@/types";
 import { styles } from "@/assets/styles/ConvoItem.styles";
 import Avatar from "./Avatar";
 import { formatTime } from "@/utils/formatTime";
+import { Ionicons } from "@expo/vector-icons";
+import { useAppContext } from "@/context/AppContext";
+import { Colors } from "@/constants/Colors";
 
 interface ConvoItemProps {
   convo: Conversation;
@@ -16,6 +19,7 @@ export default function ConvoItem({
   selected,
   onPress,
 }: ConvoItemProps) {
+  const { auth } = useAppContext();
   const name = convo.participant?.name || "User";
   const avatar = convo.participant?.avatar;
   const online = convo.participant?.isOnline;
@@ -27,6 +31,9 @@ export default function ConvoItem({
       : convo.lastMessage?.mediaUrl
         ? "📹 Video"
         : "Start a conversation");
+
+  const isLastMine =
+    !!convo.lastMessage && convo.lastMessage.sender === auth.user?._id;
 
   return (
     <Pressable
@@ -44,9 +51,22 @@ export default function ConvoItem({
             <Text style={styles.time}>{formatTime(convo.updatedAt)}</Text>
           )}
         </View>
-        <Text style={styles.lastMsg} numberOfLines={1}>
-          {lastMsg}
-        </Text>
+        <View style={styles.lastRow}>
+          <Text style={styles.lastMsg} numberOfLines={1}>
+            {lastMsg}
+          </Text>
+          {isLastMine && (
+            <Ionicons
+              name={convo.lastMessage!.read ? "checkmark-done" : "checkmark"}
+              size={14}
+              color={
+                convo.lastMessage!.read
+                  ? Colors.primary
+                  : Colors.onSurfaceVariant
+              }
+            />
+          )}
+        </View>
       </View>
     </Pressable>
   );

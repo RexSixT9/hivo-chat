@@ -7,7 +7,7 @@ import {
   FlatList,
   Alert,
 } from "react-native";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { Conversation, User as IUser } from "@/types";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -23,10 +23,19 @@ export default function Search() {
   const [loading, setLoading] = useState<boolean>(false);
 
   const router = useRouter();
+  const retryRef = useRef(0);
+  const mountedRef = useRef(true);
 
   const { setConversations, setSelectedConversation } = useAppContext();
 
-  const fetchUsers = async () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const fetchUsers = useCallback(async () => {
     setLoading(true);
     try {
       const endpoint = search
@@ -38,19 +47,24 @@ export default function Search() {
       if (data.success) {
         setUsers(data.users);
       }
+      retryRef.current = 0;
       setLoading(false);
     } catch (error: any) {
       console.error("Error fetching users:", error);
-      setTimeout(fetchUsers, 2000);
-    } finally {
-      setLoading(false);
+      // Retry a few times with backoff, then give up rather than looping forever.
+      if (mountedRef.current && retryRef.current < 3) {
+        retryRef.current += 1;
+        setTimeout(fetchUsers, 2000 * retryRef.current);
+      } else {
+        setLoading(false);
+      }
     }
-  };
+  }, [search]);
 
   useEffect(() => {
     const timer = setTimeout(fetchUsers, 500);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [fetchUsers]);
 
   const startChat = async (user: IUser) => {
     try {
@@ -127,9 +141,11 @@ export default function Search() {
                   <Text style={styles.userName}>{user.name}</Text>
                   <Text style={styles.userHandle}>@{user.handle}</Text>
                 </View>
-                <Text style={styles.userEmail} numberOfLines={1}>
-                  {user.email}
-                </Text>
+                {user.bio ? (
+                  <Text style={styles.userBio} numberOfLines={1}>
+                    {user.bio}
+                  </Text>
+                ) : null}
               </View>
             </Pressable>
           )}

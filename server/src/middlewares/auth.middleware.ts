@@ -18,20 +18,30 @@ export const authMiddleware = async (
   try {
     const { userId } = getAuth(req);
     if (!userId) {
+      console.error(
+        `${req.method} ${req.path} -> 401 (${
+          Boolean(req.headers.authorization)
+            ? "Authorization header present but token rejected"
+            : "no Authorization header"
+        })`,
+      );
       return res.status(401).json({ success: false, message: "Unauthorized" });
     }
 
     let localUser = await User.findById(userId);
     if (!localUser) {
       const clerkUser = await clerkClient.users.getUser(userId);
-      const email = clerkUser.emailAddresses[0]?.emailAddress;
+      const email = (
+        clerkUser.emailAddresses[0]?.emailAddress ??
+        `user_${clerkUser.id}@hivo.local`
+      ).toLocaleLowerCase();
       const name =
         [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") ||
         clerkUser.username ||
         "Anonymous User";
       const handle =
         clerkUser.username ||
-        clerkUser.emailAddresses[0]?.emailAddress?.split("@")[0] ||
+        email.split("@")[0] ||
         userId;
       let finalHandle = handle.toLocaleLowerCase().replace(/[^a-z0-9]/g, "");
       let handleExists = await User.findOne({ handle: finalHandle });
@@ -49,7 +59,7 @@ export const authMiddleware = async (
       localUser = await User.create({
         _id: clerkUser.id,
         name: name,
-        email: email.toLocaleLowerCase(),
+        email,
         handle: finalHandle,
         avatar: clerkUser.imageUrl || "",
         bio: "Hey there! I am using Hivo Chat.",

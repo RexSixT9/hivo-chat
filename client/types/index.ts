@@ -1,7 +1,7 @@
 export interface User {
     _id: string;
     name: string;
-    email: string;
+    email?: string;
     handle: string;
     avatar?: string;
     bio?: string;
