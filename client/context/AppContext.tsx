@@ -58,6 +58,7 @@ interface AppContextType {
 
   conversations: Conversation[];
   setConversations: React.Dispatch<React.SetStateAction<Conversation[]>>;
+  pushConversationMessage: (message: Message) => void;
   selectedConversation: Conversation | null;
   setSelectedConversation: (conversation: Conversation | null) => void;
 
@@ -161,6 +162,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  // Upserts a message into the conversation list: sets lastMessage, bumps the
+  // sort position and, for an unknown conversation, refetches the whole list.
+  // Used for WS-received messages AND the sender's own just-sent messages (the
+  // server never broadcasts a message back to its sender).
+  const pushConversationMessage = useCallback((message: Message) => {
+    if (!message?.conversationId) return;
+    setConversations((prevConversations) => {
+      const exists = prevConversations.some(
+        (c) => c._id === message.conversationId,
+      );
+      if (!exists) {
+        api
+          .get(`/api/messages/conversations`)
+          .then(({ data }) => {
+            if (data.success) {
+              setConversations(data.conversations);
+            }
+          })
+          .catch(console.error);
+        return prevConversations;
+      }
+      return prevConversations
+        .map((c) =>
+          c._id === message.conversationId
+            ? {
+                ...c,
+                lastMessage: message,
+                updatedAt: message.createdAt,
+              }
+            : c,
+        )
+        .sort(
+          (a, b) =>
+            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+        );
+    });
+  }, []);
+
   const fetchStories = useCallback(async () => {
     try {
       const { data } = await api.get("/api/stories");
@@ -231,37 +270,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             });
         }
 
-        setConversations((prevConversations) => {
-          const exists = prevConversations.some(
-            (c) => c._id === incoming.conversationId,
-          );
-          if (!exists) {
-            api
-              .get(`/api/messages/conversations`)
-              .then(({ data }) => {
-                if (data.success) {
-                  setConversations(data.conversations);
-                }
-              })
-              .catch(console.error);
-            return prevConversations;
-          }
-          return prevConversations
-            .map((c) =>
-              c._id === incoming.conversationId
-                ? {
-                    ...c,
-                    lastMessage: incoming,
-                    updatedAt: incoming.createdAt,
-                  }
-                : c,
-            )
-            .sort(
-              (a, b) =>
-                new Date(b.updatedAt).getTime() -
-                new Date(a.updatedAt).getTime(),
-            );
-        });
+        pushConversationMessage(incoming);
       }
 
       // Handle read receipts: the other user opened the conversation and read
@@ -447,7 +456,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [isSignedIn, authLoaded, userLoaded]);
+  }, [isSignedIn, authLoaded, userLoaded, pushConversationMessage]);
 
   return (
     <AppContext.Provider
@@ -459,6 +468,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setUsers,
         conversations,
         setConversations,
+        pushConversationMessage,
         selectedConversation,
         setSelectedConversation,
         messages,

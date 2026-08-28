@@ -5,9 +5,29 @@ import { UserStory } from "@/types";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
 import * as ImagePicker from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import Avatar from "./Avatar";
 import { api, useAppContext } from "@/context/AppContext";
 import { validateMedia } from "@/utils/mediaValidation";
+
+const STORY_IMAGE_MAX_EDGE = 1080;
+
+// Resizes (max 1080px long edge) and compresses (JPEG 80%) a picked image so
+// 24-hour stories don't waste Cloudinary storage. On failure the original is
+// uploaded unchanged.
+async function compressStoryImage(asset: ImagePicker.ImagePickerAsset) {
+  const context = ImageManipulator.manipulate(asset.uri);
+  const maxEdge = Math.max(asset.width, asset.height);
+  if (maxEdge > STORY_IMAGE_MAX_EDGE) {
+    const scale = STORY_IMAGE_MAX_EDGE / maxEdge;
+    context.resize({
+      width: Math.max(1, Math.round(asset.width * scale)),
+      height: Math.max(1, Math.round(asset.height * scale)),
+    });
+  }
+  const rendered = await context.renderAsync();
+  return rendered.saveAsync({ compress: 0.8, format: SaveFormat.JPEG });
+}
 
 interface StoriesBarProps {
   onViewStory: (us: UserStory) => void;
@@ -43,11 +63,26 @@ export default function StoriesBar({ onViewStory }: StoriesBarProps) {
       return;
     }
 
+    // Videos upload as-is; images are compressed first to save storage.
+    let uploadUri = asset.uri;
+    let uploadMime = validation.mime;
+    let uploadName = asset.fileName || "story.jpg";
+    if (!validation.mime.startsWith("video")) {
+      try {
+        const compressed = await compressStoryImage(asset);
+        uploadUri = compressed.uri;
+        uploadMime = "image/jpeg";
+        uploadName = "story.jpg";
+      } catch (error) {
+        console.warn("Story image compression failed, using original:", error);
+      }
+    }
+
     const formData = new FormData();
     formData.append("file", {
-      uri: asset.uri,
-      type: validation.mime,
-      name: asset.fileName || "story.jpg",
+      uri: uploadUri,
+      type: uploadMime,
+      name: uploadName,
     } as any);
     setUploading(true);
     try {

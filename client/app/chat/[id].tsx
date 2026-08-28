@@ -39,6 +39,7 @@ export default function ChatScreen() {
     setSelectedConversation,
     setMessages,
     setActiveConversation,
+    pushConversationMessage,
     sendWsEvent,
   } = useAppContext();
 
@@ -219,6 +220,7 @@ export default function ChatScreen() {
       );
       if (data.success) {
         setMessages((prev) => [...prev, data.message]);
+        pushConversationMessage(data.message);
         setText("");
         setMediaUrl(null);
       }

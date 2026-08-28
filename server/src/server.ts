@@ -14,7 +14,7 @@ import { initializeSocketServer } from "./socket/socketManager.js";
 
 const app = express();
 
-const port = process.env.PORT || 3000;
+const port = process.env.PORT || 3001;
 const isProduction = process.env.NODE_ENV === "production";
 
 // Database connection
