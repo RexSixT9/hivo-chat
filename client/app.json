@@ -19,7 +19,9 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "softwareKeyboardLayoutMode": "resize",
+      "windowSoftInputMode": "adjustResize"
     },
     "web": {
       "output": "static",
@@ -30,12 +32,13 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
+          "image": "./assets/images/splash-hivo.png",
+          "resizeMode": "cover",
+          "backgroundColor": "#4652b0",
           "dark": {
-            "backgroundColor": "#000000"
+            "image": "./assets/images/splash-hivo.png",
+            "resizeMode": "cover",
+            "backgroundColor": "#4652b0"
           }
         }
       ],

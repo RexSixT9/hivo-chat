@@ -1,5 +1,10 @@
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import React from "react";
+import Animated, {
+  FadeIn,
+  FadeOut,
+} from "react-native-reanimated";
+import * as Haptics from "expo-haptics";
 
 // Basic Unicode emoji supported across iOS 14+, Android 11+, and all modern
 // keyboards/devices. Avoids newer emoji that render as tofu boxes on old devices.
@@ -18,21 +23,37 @@ export default function EmojiPicker({
 }: EmojiPickerProps) {
   return (
     <View style={styles.container}>
-      <Pressable style={styles.closeArea} onPress={onClose} />
-      <View style={styles.picker}>
+      <Animated.View
+        entering={FadeIn.duration(120)}
+        style={StyleSheet.absoluteFill}
+      >
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+      </Animated.View>
+      <Animated.View
+        entering={FadeIn.duration(120)}
+        exiting={FadeOut.duration(120)}
+        style={styles.picker}
+      >
         {CHAT_EMOJIS.map((emoji) => {
           const isSelected = selectedEmojis.includes(emoji);
           return (
             <Pressable
               key={emoji}
-              style={[styles.emojiBtn, isSelected && styles.emojiBtnSelected]}
-              onPressIn={() => onSelect(emoji)}
+              style={({ pressed }) => [
+                styles.emojiBtn,
+                isSelected && styles.emojiBtnSelected,
+                pressed && styles.emojiBtnPressed,
+              ]}
+              onPress={() => {
+                Haptics.selectionAsync();
+                onSelect(emoji);
+              }}
             >
               <Text style={styles.emoji}>{emoji}</Text>
             </Pressable>
           );
         })}
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -46,13 +67,6 @@ const styles = StyleSheet.create({
     top: 0,
     zIndex: 10,
     justifyContent: "flex-end",
-  },
-  closeArea: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
   },
   picker: {
     flexDirection: "row",
@@ -76,6 +90,10 @@ const styles = StyleSheet.create({
   },
   emojiBtnSelected: {
     backgroundColor: "#e3e6fb",
+  },
+  emojiBtnPressed: {
+    transform: [{ scale: 0.85 }],
+    opacity: 0.8,
   },
   emoji: {
     fontSize: 26,

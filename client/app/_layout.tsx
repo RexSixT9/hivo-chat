@@ -1,6 +1,6 @@
-import { AppProvider } from "@/context/AppContext";
+import { AppProvider, useAppContext } from "@/context/AppContext";
+import * as SplashScreen from "expo-splash-screen";
 import {
-  SplashScreen,
   Stack,
   useRootNavigationState,
   useRouter,
@@ -10,11 +10,14 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ClerkLoaded, ClerkProvider, useAuth } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Colors } from "@/constants/Colors";
 import { View, ActivityIndicator } from "react-native";
 
 SplashScreen.preventAutoHideAsync();
+
+// Fade out the native splash (iOS) instead of an abrupt cut.
+SplashScreen.setOptions({ fade: true, duration: 400 });
 
 const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY!;
 if (!publishableKey) {
@@ -25,13 +28,25 @@ if (!publishableKey) {
 
 function AuthGuard() {
   const { isSignedIn, isLoaded } = useAuth();
+  const { auth } = useAppContext();
   const segments = useSegments();
   const router = useRouter();
   const rootNavigationState = useRootNavigationState();
-  useEffect(() => {
-    if (!isLoaded) return;
 
-    SplashScreen.hideAsync();
+  // The app (care: read from AppContext, which lives below Clerk) is only "ready"
+  // once the auth->user mapping has finished. auth.loading starts true and flips
+  // to false after that. Hide the splash only once, when everything is ready.
+  const appReady = !auth.loading;
+
+  const splashHidden = useRef(false);
+  useEffect(() => {
+    if (!isLoaded || !appReady || splashHidden.current) return;
+    splashHidden.current = true;
+    SplashScreen.hideAsync().catch(() => {});
+  }, [isLoaded, appReady]);
+
+  useEffect(() => {
+    if (!isLoaded || !appReady) return;
 
     // Wait until the root navigator is mounted before redirecting.
     if (!rootNavigationState?.key) return;
@@ -48,19 +63,19 @@ function AuthGuard() {
     if (isSignedIn && !isProtectedRoute) {
       router.replace("/(tabs)");
     }
-  }, [isLoaded, isSignedIn, rootNavigationState?.key, router, segments]);
+  }, [isLoaded, appReady, isSignedIn, rootNavigationState?.key, router, segments]);
 
-  if (!isLoaded) {
+  if (!isLoaded || !appReady) {
     return (
       <View
         style={{
           flex: 1,
           justifyContent: "center",
           alignItems: "center",
-          backgroundColor: Colors.surface,
+          backgroundColor: Colors.primary,
         }}
       >
-        <ActivityIndicator size="large" color={Colors.primary} />
+        <ActivityIndicator size="large" color={Colors.onPrimary} />
       </View>
     );
   }

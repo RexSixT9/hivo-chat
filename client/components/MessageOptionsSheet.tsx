@@ -1,8 +1,14 @@
-import { View, Text, Pressable, StyleSheet } from "react-native";
-import React from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  BackHandler,
+} from "react-native";
+import React, { useEffect } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 
 export interface MessageOption {
   icon: keyof typeof Ionicons.glyphMap;
@@ -16,19 +22,37 @@ interface MessageOptionsSheetProps {
   onClose: () => void;
 }
 
-// WhatsApp/Telegram-style quick action sheet. A transparent full-screen overlay
-// with a bottom-docked bar of icon+label actions. Tapping the backdrop (or any
-// option) dismisses it.
+// WhatsApp/Telegram-style message actions popup. A centered card over a dimmed
+// backdrop showing the message's quick actions. Simple fade, no slide/bounce.
+// Tapping the backdrop (or any option) dismisses it.
 export default function MessageOptionsSheet({
   options,
   onClose,
 }: MessageOptionsSheetProps) {
-  const insets = useSafeAreaInsets();
+  // Close on Android back button.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [onClose]);
 
   return (
     <View style={styles.container}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}>
+      <Animated.View
+        entering={FadeIn.duration(120)}
+        exiting={FadeOut.duration(120)}
+        style={StyleSheet.absoluteFill}
+      >
+        <Pressable style={styles.backdrop} onPress={onClose} />
+      </Animated.View>
+
+      <Animated.View
+        entering={FadeIn.duration(120)}
+        exiting={FadeOut.duration(120)}
+        style={styles.sheet}
+      >
         <View style={styles.optionRow}>
           {options.map((opt) => (
             <Pressable
@@ -58,7 +82,7 @@ export default function MessageOptionsSheet({
             </Pressable>
           ))}
         </View>
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -66,7 +90,8 @@ export default function MessageOptionsSheet({
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    justifyContent: "flex-end",
+    justifyContent: "center",
+    alignItems: "center",
     zIndex: 20,
     elevation: 20,
   },
@@ -75,25 +100,24 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.35)",
   },
   sheet: {
+    width: "80%",
+    maxWidth: 360,
     backgroundColor: "#ffffff",
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: 18,
-    paddingHorizontal: 16,
-    boxShadow: "0px -2px 10px rgba(0,0,0,0.12)",
-    elevation: 12,
+    borderRadius: 18,
+    paddingVertical: 16,
+    paddingHorizontal: 10,
+    boxShadow: "0px 6px 30px rgba(0,0,0,0.25)",
+    elevation: 18,
   },
   optionRow: {
     flexDirection: "row",
     justifyContent: "space-around",
-    alignSelf: "center",
-    maxWidth: 420,
-    width: "100%",
+    gap: 4,
   },
   optionItem: {
     alignItems: "center",
     gap: 6,
-    paddingVertical: 4,
+    paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 12,
   },

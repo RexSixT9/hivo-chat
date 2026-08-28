@@ -25,6 +25,11 @@ export const styles = StyleSheet.create({
     backgroundColor: "#f0f0f0",
   },
   pressable: { flexDirection: "column" },
+  highlightOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(255, 235, 59, 0.35)",
+    borderRadius: 20,
+  },
   senderName: {
     fontSize: 10,
     fontWeight: "700",
@@ -72,6 +77,9 @@ export const styles = StyleSheet.create({
   replyBlockThem: {
     backgroundColor: "#e3e5e8",
     borderLeftColor: Colors.primary,
+  },
+  replyBlockPressed: {
+    opacity: 0.6,
   },
   replySenderName: {
     fontSize: 12,

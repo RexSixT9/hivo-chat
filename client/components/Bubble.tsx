@@ -1,5 +1,5 @@
 import { View, Text, Pressable } from "react-native";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Image } from "expo-image";
 import { Message } from "@/types";
 import { styles } from "@/assets/styles/Bubble.styles";
@@ -14,27 +14,49 @@ import { withImageWidth } from "@/utils/cloudinaryUrl";
 interface BubbleProps {
   msg: Message;
   isMine: boolean;
+  highlighted?: boolean;
   onLongPress?: () => void;
   onShowAllReactions?: () => void;
   reactions?: Record<string, string[]>;
   onToggleReaction?: (emoji: string) => void;
+  onPressReply?: (replyToId: string) => void;
 }
 
 export default function Bubble({
   msg,
   isMine,
+  highlighted,
   onLongPress,
   onShowAllReactions,
   reactions,
   onToggleReaction,
+  onPressReply,
 }: BubbleProps) {
   const content = (
-    <BubbleContent msg={msg} isMine={isMine} />
+    <BubbleContent msg={msg} isMine={isMine} onPressReply={onPressReply} />
   );
 
   const showActions = () => {
     onLongPress?.();
   };
+
+  const highlightOverlay = highlighted ? (
+    <View pointerEvents="none" style={styles.highlightOverlay} />
+  ) : null;
+
+  // Memoize reaction chip computation so it only re-runs when the reactions
+  // object reference actually changes (not on every unrelated re-render).
+  const reactionChips = useMemo(() => {
+    if (!reactions || Object.keys(reactions).length === 0) return null;
+    const sorted = Object.entries(reactions).sort(
+      (a, b) => b[1].length - a[1].length,
+    );
+    const visible = sorted.slice(0, 3);
+    const hiddenCount = sorted
+      .slice(3)
+      .reduce((sum, [, users]) => sum + users.length, 0);
+    return { visible, hiddenCount };
+  }, [reactions]);
 
   return (
     <View style={[styles.row, isMine ? styles.rowMe : styles.rowThem]}>
@@ -53,6 +75,7 @@ export default function Bubble({
             <Pressable onLongPress={showActions} style={styles.pressable}>
               {content}
             </Pressable>
+            {highlightOverlay}
           </LinearGradient>
         ) : (
           <View
@@ -65,67 +88,55 @@ export default function Bubble({
             <Pressable onLongPress={showActions} style={styles.pressable}>
               {content}
             </Pressable>
+            {highlightOverlay}
           </View>
         )}
-      {reactions && Object.keys(reactions).length > 0 && (
+      {reactionChips && (
         <View
           style={[
             styles.reactionRow,
             isMine ? styles.reactionRowRight : styles.reactionRowLeft,
           ]}
         >
-          {(() => {
-            const sorted = Object.entries(reactions).sort(
-              (a, b) => b[1].length - a[1].length,
-            );
-            const visible = sorted.slice(0, 3);
-            const hiddenCount = sorted
-              .slice(3)
-              .reduce((sum, [, users]) => sum + users.length, 0);
-            return (
-              <>
-                {visible.map(([emoji, users]) => (
-                  <Pressable
-                    key={emoji}
-                    style={[
-                      styles.reactionChip,
-                      isMine && styles.reactionChipMe,
-                    ]}
-                    onPress={() => onToggleReaction?.(emoji)}
-                  >
-                    <Text style={styles.reactionEmoji}>{emoji}</Text>
-                    <Text
-                      style={[
-                        styles.reactionCount,
-                        isMine && styles.reactionCountMe,
-                      ]}
-                    >
-                      {users.length}
-                    </Text>
-                  </Pressable>
-                ))}
-                {hiddenCount > 0 && (
-                  <Pressable
-                    onPress={onShowAllReactions}
-                    style={[
-                      styles.reactionChip,
-                      styles.reactionMoreChip,
-                      isMine && styles.reactionChipMe,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.reactionCount,
-                        isMine && styles.reactionCountMe,
-                      ]}
-                    >
-                      +{hiddenCount}
-                    </Text>
-                  </Pressable>
-                )}
-              </>
-            );
-          })()}
+          {reactionChips.visible.map(([emoji, users]) => (
+            <Pressable
+              key={emoji}
+              style={[
+                styles.reactionChip,
+                isMine && styles.reactionChipMe,
+              ]}
+              onPress={() => onToggleReaction?.(emoji)}
+            >
+              <Text style={styles.reactionEmoji}>{emoji}</Text>
+              <Text
+                style={[
+                  styles.reactionCount,
+                  isMine && styles.reactionCountMe,
+                ]}
+              >
+                {users.length}
+              </Text>
+            </Pressable>
+          ))}
+          {reactionChips.hiddenCount > 0 && (
+            <Pressable
+              onPress={onShowAllReactions}
+              style={[
+                styles.reactionChip,
+                styles.reactionMoreChip,
+                isMine && styles.reactionChipMe,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.reactionCount,
+                  isMine && styles.reactionCountMe,
+                ]}
+              >
+                +{reactionChips.hiddenCount}
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
       </View>
@@ -133,7 +144,15 @@ export default function Bubble({
   );
 }
 
-function BubbleContent({ msg, isMine }: { msg: Message; isMine: boolean }) {
+const BubbleContent = React.memo(function BubbleContentInner({
+  msg,
+  isMine,
+  onPressReply,
+}: {
+  msg: Message;
+  isMine: boolean;
+  onPressReply?: (replyToId: string) => void;
+}) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   // Deleted message placeholder
@@ -179,10 +198,17 @@ function BubbleContent({ msg, isMine }: { msg: Message; isMine: boolean }) {
     <View>
       {/* Reply quote block */}
       {msg.replyTo && (
-        <View
-          style={[
+        <Pressable
+          onPress={
+            onPressReply && msg.replyTo.messageId
+              ? () => onPressReply(msg.replyTo!.messageId)
+              : undefined
+          }
+          disabled={!onPressReply || !msg.replyTo.messageId}
+          style={({ pressed }) => [
             styles.replyBlock,
             isMine ? styles.replyBlockMe : styles.replyBlockThem,
+            pressed && onPressReply ? styles.replyBlockPressed : null,
           ]}
         >
           <Text
@@ -206,7 +232,7 @@ function BubbleContent({ msg, isMine }: { msg: Message; isMine: boolean }) {
                 : "📷 Photo"
               : msg.replyTo.text}
           </Text>
-        </View>
+        </Pressable>
       )}
 
       {msg.mediaUrl && (
@@ -263,7 +289,7 @@ function BubbleContent({ msg, isMine }: { msg: Message; isMine: boolean }) {
       </View>
     </View>
   );
-}
+});
 
 function VideoPlayers({ uri, style }: { uri: string; style: any }) {
   const player = useVideoPlayer({ uri }, (p) => {

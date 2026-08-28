@@ -21,7 +21,11 @@ export const styles = StyleSheet.create({
     headerSub: { fontSize: 13, color: Colors.onSurfaceVariant, marginTop: 1 },
     headerActions: { flexDirection: "row", gap: 2 },
     headerBtn: { padding: 8, borderRadius: 10 },
-    messageList: { paddingHorizontal: 12, paddingVertical: 12 },
+    messageList: {
+        paddingHorizontal: 12,
+        paddingTop: 16,
+        paddingBottom: 12,
+    },
     chatGap: { marginTop: 10 },
     typingRow: { paddingHorizontal: 16, paddingVertical: 4 },
     typingText: { fontSize: 11, color: Colors.primary, fontStyle: "italic" },

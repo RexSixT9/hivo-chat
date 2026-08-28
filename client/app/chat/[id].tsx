@@ -12,7 +12,7 @@ import {
   ListRenderItemInfo,
 } from "react-native";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { styles } from "@/assets/styles/ChatScreen.styles";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
@@ -24,8 +24,10 @@ import MessageOptionsSheet, {
   type MessageOption,
 } from "@/components/MessageOptionsSheet";
 import ReactionsSheet from "@/components/ReactionsSheet";
+import Lightbox from "@/components/Lightbox";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
+import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { api, useAppContext } from "@/context/AppContext";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -39,9 +41,11 @@ interface MessageRowProps {
   msg: Message;
   isMine: boolean;
   showGap: boolean;
+  highlighted?: boolean;
   onToggleReaction: (msg: Message, emoji: string) => void;
   onOpenOptions: (msg: Message) => void;
   onShowAllReactions: (msg: Message) => void;
+  onPressReply: (replyToId: string) => void;
 }
 
 // Memoized row so a re-render of the screen (typing keystrokes, WS events,
@@ -50,9 +54,11 @@ const MessageRow = React.memo(function MessageRow({
   msg,
   isMine,
   showGap,
+  highlighted,
   onToggleReaction,
   onOpenOptions,
   onShowAllReactions,
+  onPressReply,
 }: MessageRowProps) {
   const reactionData =
     msg.reactions && Object.keys(msg.reactions).length > 0
@@ -63,10 +69,12 @@ const MessageRow = React.memo(function MessageRow({
       <Bubble
         msg={msg}
         isMine={isMine}
+        highlighted={highlighted}
         onLongPress={() => onOpenOptions(msg)}
         reactions={reactionData}
         onShowAllReactions={() => onShowAllReactions(msg)}
         onToggleReaction={(emoji) => onToggleReaction(msg, emoji)}
+        onPressReply={onPressReply}
       />
     </View>
   );
@@ -113,9 +121,27 @@ export default function ChatScreen() {
   const [optionsMsg, setOptionsMsg] = useState<Message | null>(null);
   const [reactionMsg, setReactionMsg] = useState<Message | null>(null);
 
+  // Message highlighted after tapping a reply (to focus the original).
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+
+  // Full-screen view of the conversation partner's profile picture.
+  const [viewImage, setViewImage] = useState<string | null>(null);
+
+  const insets = useSafeAreaInsets();
   const flatListRef = useRef<FlatList>(null);
+  // True once the current loaded conversation has been scrolled to its newest
+  // message on first layout (non-inverted list starts at the top). Reset each
+  // time a conversation begins loading so the next layout lands on the latest.
+  const didInitialScrollRef = useRef(false);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const textInputRef = useRef<TextInput>(null);
+  // Tracks which conversation currently has messages loaded in state, so we
+  // avoid wiping + refetching on a redundant re-focus of the same chat.
+  const loadedConvIdRef = useRef<string | null>(null);
+  // Whether the current loaded conversation has finished its first fetch.
+  // Mirrors "messages loaded" without depending on `messages.length` in the
+  // focus callback (which would re-register the effect on every message).
+  const messagesLoadedRef = useRef(false);
 
   const partner = selectedConversation?.participant;
 
@@ -123,9 +149,20 @@ export default function ChatScreen() {
     useCallback(() => {
       if (!id) return;
       setActiveConversation(id);
-      setMessages([]);
-      setHasMoreMessages(true);
-      setLoading(true);
+
+      // B2 fix: don't wipe + refetch on every re-focus of the same
+      // conversation (e.g. returning from a lightbox / media sheet). Only
+      // reload when this is a different conversation or nothing is loaded.
+      const isSameConv =
+        loadedConvIdRef.current === id && messagesLoadedRef.current;
+
+      if (!isSameConv) {
+        loadedConvIdRef.current = id;
+        messagesLoadedRef.current = false;
+        setMessages([]);
+        setHasMoreMessages(true);
+        setLoading(true);
+      }
 
       let active = true;
       const fetcMessages = async () => {
@@ -136,12 +173,7 @@ export default function ChatScreen() {
           if (active && data.success) {
             setMessages(data.messages);
             setHasMoreMessages(!!data.hasMore);
-            if (data.messages.length > 0) {
-              // Scroll to the newest message once on initial load.
-              requestAnimationFrame(() => {
-                flatListRef.current?.scrollToEnd({ animated: false });
-              });
-            }
+            messagesLoadedRef.current = true;
           }
         } catch (error) {
           console.error("Error fetching messages:", error);
@@ -151,7 +183,10 @@ export default function ChatScreen() {
           }
         }
       };
-      fetcMessages();
+
+      if (!isSameConv) {
+        fetcMessages();
+      }
 
       return () => {
         active = false;
@@ -165,12 +200,37 @@ export default function ChatScreen() {
         clearTimeout(typingTimerRef.current);
       }
       setActiveConversation(null);
+      loadedConvIdRef.current = null;
+      messagesLoadedRef.current = false;
     };
   }, [setActiveConversation]);
 
-  // Auto-scroll to the newest message only when a brand-new message is appended
+  // Tracks whether the user is scrolled near the newest message so we only
+  // auto-scroll when a new message arrives if they were already at the bottom.
+  // Non-inverted list: newest message is the last row, so "at the bottom" means
+  // contentOffset.y is within ~100px of the end of the content.
+  const nearBottomRef = useRef(true);
+
+  const handleScroll = useCallback(
+    (e: {
+      nativeEvent: {
+        contentOffset: { y: number };
+        contentSize?: { height: number };
+        layoutMeasurement?: { height: number };
+      };
+    }) => {
+      const { y } = e.nativeEvent.contentOffset;
+      const contentH = e.nativeEvent.contentSize?.height ?? 0;
+      const layoutH = e.nativeEvent.layoutMeasurement?.height ?? 0;
+      nearBottomRef.current =
+        contentH === 0 || y + layoutH >= contentH - 100;
+    },
+    [],
+  );
+
+  // Auto-scroll to the newest message when a brand-new message is appended
   // at the end (new incoming / just-sent). Older-message pagination prepends at
-  // the top and must NOT trigger a jump to the bottom.
+  // the head and must NOT trigger a jump to the newest.
   const prevEndRef = useRef<string | null>(null);
   useEffect(() => {
     if (messages.length === 0) {
@@ -181,12 +241,34 @@ export default function ChatScreen() {
     const grewAtTail = prevEndRef.current !== null && prevEndRef.current !== curEnd;
     prevEndRef.current = curEnd;
     if (grewAtTail) {
-      const timer = setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-      return () => clearTimeout(timer);
+      // Only auto-scroll when the user is already near the newest message,
+      // otherwise they're reading older history and a new message shouldn't
+      // yank them.
+      if (nearBottomRef.current) {
+        const timer = setTimeout(() => {
+          flatListRef.current?.scrollToEnd({ animated: true });
+        }, 50);
+        return () => clearTimeout(timer);
+      }
     }
   }, [messages]);
+
+  // Reset the initial-scroll flag whenever a conversation begins loading so the
+  // next layout scrolls to its (newest) last message.
+  useEffect(() => {
+    if (loading) {
+      didInitialScrollRef.current = false;
+    }
+  }, [loading]);
+
+  // On the first layout of a loaded conversation, jump to the newest message at
+  // the bottom (non-inverted list renders oldest-first from the top).
+  const handleContentSizeChange = useCallback(() => {
+    if (!didInitialScrollRef.current) {
+      didInitialScrollRef.current = true;
+      flatListRef.current?.scrollToEnd({ animated: false });
+    }
+  }, []);
 
   // Load older messages when scrolling to top
   const loadOlderMessages = useCallback(async () => {
@@ -203,9 +285,16 @@ export default function ChatScreen() {
         setMessages((prev) => {
           const existing = new Set(prev.map((m) => m._id));
           const older = data.messages.filter((m: Message) => !existing.has(m._id));
+          if (older.length === 0) {
+            setHasMoreMessages(false);
+          }
           return [...older, ...prev];
         });
-        setHasMoreMessages(!!data.hasMore);
+        if (data.hasMore === false) {
+          setHasMoreMessages(false);
+        } else {
+          setHasMoreMessages(!!data.hasMore);
+        }
       }
     } catch (error) {
       console.error("Error loading older messages:", error);
@@ -413,14 +502,50 @@ export default function ChatScreen() {
   const openOptions = useCallback((msg: Message) => {
     if (msg.deleted) return;
     textInputRef.current?.blur();
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setOptionsMsg(msg);
   }, []);
 
   // Opens the full reactions detail sheet.
   const openReactions = useCallback((msg: Message) => {
     textInputRef.current?.blur();
+    Haptics.selectionAsync();
     setReactionMsg(msg);
   }, []);
+
+  // Tapping a reply jumps the list to the original message and flashes a
+  // highlight on it (Telegram-style). Handles rows that aren't rendered yet
+  // via scrollToIndex's onScrollToIndexFailed fallback.
+  const scrollToMessage = useCallback(
+    (messageId: string) => {
+      const index = messages.findIndex((m) => m._id === messageId);
+      if (index === -1) return; // not in the loaded window
+      setHighlightedMsgId(messageId);
+      setTimeout(() => setHighlightedMsgId((cur) => (cur === messageId ? null : cur)), 1600);
+      try {
+        flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+      } catch {
+        // Row may not be mounted; fallback below handles it.
+      }
+    },
+    [messages],
+  );
+
+  const onScrollToIndexFailed = useCallback(
+    (info: { index: number; highestMeasuredFrameIndex: number; averageItemLength: number }) => {
+      const offset = info.index * info.averageItemLength;
+      flatListRef.current?.scrollToOffset({ offset, animated: true });
+      // After the offset jump, try again once content is laid out.
+      setTimeout(() => {
+        flatListRef.current?.scrollToIndex({
+          index: info.index,
+          animated: true,
+          viewPosition: 0.5,
+        });
+      }, 50);
+    },
+    [],
+  );
 
   // Keep the reactions sheet showing live data: toggling a reaction updates
   // `messages`, so refresh `reactionMsg` from it; close if the message is gone.
@@ -457,18 +582,22 @@ export default function ChatScreen() {
           msg={msg}
           isMine={isMine}
           showGap={showGap}
+          highlighted={highlightedMsgId === msg._id}
           onToggleReaction={handleToggleReaction}
           onOpenOptions={openOptions}
           onShowAllReactions={openReactions}
+          onPressReply={scrollToMessage}
         />
       );
     },
     [
       userId,
       messages,
+      highlightedMsgId,
       handleToggleReaction,
       openOptions,
       openReactions,
+      scrollToMessage,
     ],
   );
 
@@ -510,12 +639,22 @@ export default function ChatScreen() {
           />
         </Pressable>
 
-        <Avatar
-          name={headerName}
-          src={headerAvatar}
-          size={38}
-          online={partner?.isOnline}
-        />
+        <Pressable
+          onPress={() => {
+            if (headerAvatar) {
+              textInputRef.current?.blur();
+              setViewImage(headerAvatar);
+            }
+          }}
+          disabled={!headerAvatar}
+        >
+          <Avatar
+            name={headerName}
+            src={headerAvatar}
+            size={38}
+            online={partner?.isOnline}
+          />
+        </Pressable>
         <View style={styles.headerInfo}>
           <Text style={styles.headerName} numberOfLines={1}>
             {headerName}
@@ -547,8 +686,8 @@ export default function ChatScreen() {
       {/* Messages */}
       <KeyboardAvoidingView
         style={styles.kav}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 56 : 0}
       >
         {loading ? (
           <ActivityIndicator
@@ -566,7 +705,7 @@ export default function ChatScreen() {
             onStartReachedThreshold={0.5}
             maintainVisibleContentPosition={{
               minIndexForVisible: 0,
-              autoscrollToTopThreshold: 50,
+              autoscrollToTopThreshold: 100,
             }}
             ListHeaderComponent={
               loadingOlder ? (
@@ -575,11 +714,15 @@ export default function ChatScreen() {
                 </View>
               ) : null
             }
+            onContentSizeChange={handleContentSizeChange}
             renderItem={renderItem}
             initialNumToRender={12}
             maxToRenderPerBatch={10}
             updateCellsBatchingPeriod={50}
             windowSize={7}
+            onScroll={handleScroll}
+            scrollEventThrottle={32}
+            onScrollToIndexFailed={onScrollToIndexFailed}
           />
         )}
 
@@ -598,7 +741,9 @@ export default function ChatScreen() {
         )}
 
         {/* Input box */}
-        <View style={styles.inputBar}>
+        <View
+          style={[styles.inputBar, { paddingBottom: Math.max(insets.bottom, 10) }]}
+        >
           {/* Reply preview */}
           {replyToMessage && (
             <View style={styles.replyPreview}>
@@ -787,6 +932,10 @@ export default function ChatScreen() {
           }
           onClose={() => setReactionMsg(null)}
         />
+      )}
+
+      {viewImage && (
+        <Lightbox uri={viewImage} onClose={() => setViewImage(null)} />
       )}
     </SafeAreaView>
   );
