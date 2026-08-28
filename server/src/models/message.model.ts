@@ -8,6 +8,16 @@ export interface IMessage {
   mediaUrl?: string;
   mediaType?: "image" | "video";
   read: boolean;
+  deleted: boolean;
+  edited: boolean;
+  editedAt?: Date;
+  replyTo?: {
+    messageId: Types.ObjectId;
+    senderName: string;
+    text?: string;
+    hasMedia?: boolean;
+  };
+  reactions?: Map<string, string[]>;
   createdAt: Date;
 }
 
@@ -24,6 +34,20 @@ const messageSchema = new Schema<IMessage>(
     mediaUrl: { type: String },
     mediaType: { type: String, enum: ["image", "video"] },
     read: { type: Boolean, default: false },
+    deleted: { type: Boolean, default: false },
+    edited: { type: Boolean, default: false },
+    editedAt: { type: Date },
+    replyTo: {
+      messageId: { type: Schema.Types.ObjectId, ref: "Message" },
+      senderName: { type: String },
+      text: { type: String },
+      hasMedia: { type: Boolean },
+    },
+    reactions: {
+      type: Map,
+      of: [{ type: String }],
+      default: {},
+    },
   },
   {
     timestamps: true,

@@ -24,13 +24,16 @@ export default function ConvoItem({
   const avatar = convo.participant?.avatar;
   const online = convo.participant?.isOnline;
   const sub = `@${convo.participant?.handle}`;
-  const lastMsg =
-    convo.lastMessage?.text ||
-    (convo.lastMessage?.mediaType === "image"
-      ? "📷 Photo"
-      : convo.lastMessage?.mediaUrl
-        ? "📹 Video"
-        : "Start a conversation");
+  const lastMsg = !convo.lastMessage
+    ? "Start a conversation"
+    : convo.lastMessage.deleted
+      ? "No messages"
+      : convo.lastMessage.text ||
+        (convo.lastMessage.mediaType === "image"
+          ? "📷 Photo"
+          : convo.lastMessage.mediaUrl
+            ? "📹 Video"
+            : "Start a conversation");
 
   const isLastMine =
     !!convo.lastMessage && convo.lastMessage.sender === auth.user?._id;

@@ -6,6 +6,7 @@ import Conversation, {
 import { getCloudinary } from "../config/cloudinary.js";
 import { Readable } from "stream";
 import Message from "../models/message.model.js";
+import User from "../models/user.model.js";
 import {
   broadcastConversationMessage,
   handleConversationEvent,
@@ -35,6 +36,22 @@ async function findOrCreateConversation(userId: string, targetUserId: string) {
     }
     throw error;
   }
+}
+
+// Recalculate conversation.lastMessage after a message is deleted.
+// Finds the most recent non-deleted message or sets to null.
+async function recalculateLastMessage(conversationId: string) {
+  const lastMsg = await Message.findOne({
+    conversationId,
+    deleted: { $ne: true },
+  })
+    .sort({ createdAt: -1 })
+    .select("_id");
+
+  await Conversation.findByIdAndUpdate(conversationId, {
+    lastMessage: lastMsg?._id || null,
+  });
+  return lastMsg;
 }
 
 // Get or create a conversation
@@ -93,7 +110,7 @@ export const getConversations = async (req: AuthRequest, res: Response) => {
 // Send a message
 export const sendMessage = async (req: AuthRequest, res: Response) => {
   const senderId = req.user!.id;
-  const { receiverId, conversationId, text } = req.body;
+  const { receiverId, conversationId, text, replyToMessageId } = req.body;
   const file = req.file;
 
   if ((!conversationId && !receiverId) || (!text?.trim() && !file)) {
@@ -155,7 +172,7 @@ export const sendMessage = async (req: AuthRequest, res: Response) => {
       _id: conversationId,
       participants: { $in: [senderId] },
     });
-} else {
+  } else {
     conversation = await findOrCreateConversation(senderId, receiverId);
   }
   if (!conversation) {
@@ -163,6 +180,23 @@ export const sendMessage = async (req: AuthRequest, res: Response) => {
       success: false,
       message: "Conversation not found or you are not a participant.",
     });
+  }
+
+  // Build reply snapshot if replying to a message
+  let replyToSnapshot: any = undefined;
+  if (replyToMessageId) {
+    const repliedMsg = await Message.findById(replyToMessageId).select(
+      "sender text mediaType",
+    );
+    if (repliedMsg) {
+      const senderDoc = await User.findById(repliedMsg.sender).select("name");
+      replyToSnapshot = {
+        messageId: repliedMsg._id,
+        senderName: senderDoc?.name || "User",
+        text: repliedMsg.text,
+        hasMedia: !!repliedMsg.mediaType,
+      };
+    }
   }
 
   const messageData: any = {
@@ -175,6 +209,10 @@ export const sendMessage = async (req: AuthRequest, res: Response) => {
     mediaUrl: mediaUrl || undefined,
     mediaType,
   };
+  if (replyToSnapshot) {
+    messageData.replyTo = replyToSnapshot;
+  }
+
   const message = await Message.create(messageData);
   conversation.lastMessage = message._id as any;
   conversation.updatedAt = new Date();
@@ -216,10 +254,12 @@ async function markConversationMessagesRead(
   return new Set(unreadIds);
 }
 
-// Get all messages for a conversation
+// Get messages for a conversation with pagination
 export const getMessages = async (req: AuthRequest, res: Response) => {
   const userId = req.user!.id;
   const { conversationId } = req.params;
+  const limit = Math.min(parseInt(req.query.limit as string) || 30, 50);
+  const before = req.query.before as string | undefined;
 
   const conversation = await Conversation.findOne({
     _id: conversationId,
@@ -232,25 +272,36 @@ export const getMessages = async (req: AuthRequest, res: Response) => {
     });
   }
 
-  const messages = await Message.find({ conversationId }).sort({
-    createdAt: 1,
-  });
+  const query: any = { conversationId };
+  if (before) {
+    query.createdAt = { $lt: new Date(before) };
+  }
+
+  const messages = await Message.find(query)
+    .sort({ createdAt: -1 })
+    .limit(limit + 1);
+
+  const hasMore = messages.length > limit;
+  if (hasMore) messages.pop();
+  messages.reverse();
 
   // Opening a conversation counts as reading it: mark unread incoming
   // messages and flip the sender's ticks in realtime.
-  const readIds = await markConversationMessagesRead(
-    userId,
-    String(conversationId),
-  );
-  if (readIds.size > 0) {
-    messages.forEach((m: any) => {
-      if (readIds.has(String(m._id))) {
-        m.read = true;
-      }
-    });
+  if (!before) {
+    const readIds = await markConversationMessagesRead(
+      userId,
+      String(conversationId),
+    );
+    if (readIds.size > 0) {
+      messages.forEach((m: any) => {
+        if (readIds.has(String(m._id))) {
+          m.read = true;
+        }
+      });
+    }
   }
 
-  res.json({ success: true, messages });
+  res.json({ success: true, messages, hasMore });
 };
 
 // Mark the target user's unread messages in a conversation as read.
@@ -274,6 +325,234 @@ export const markConversationRead = async (
 
   await markConversationMessagesRead(userId, String(conversationId));
   res.json({ success: true });
+};
+
+// Delete a single message
+export const deleteMessage = async (req: AuthRequest, res: Response) => {
+  const userId = req.user!.id;
+  const { conversationId, messageId } = req.params;
+  const convStr = String(conversationId);
+
+  try {
+    const conversation = await Conversation.findById(convStr);
+    if (!conversation) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Conversation not found" });
+    }
+
+    const isParticipant = conversation.participants.some(
+      (p) => String(p) === userId,
+    );
+    if (!isParticipant) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not a participant in this conversation",
+      });
+    }
+
+    const message = await Message.findById(messageId);
+    if (!message) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Message not found" });
+    }
+
+    if (String(message.sender) !== userId) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only delete your own messages",
+      });
+    }
+
+    // Soft-delete: clear content, mark deleted
+    await Message.findByIdAndUpdate(messageId, {
+      deleted: true,
+      text: undefined,
+      mediaUrl: undefined,
+      mediaType: undefined,
+    });
+
+    // Recalculate lastMessage if this was the last message
+    let updatedLastMessage = null;
+    if (String(conversation.lastMessage) === messageId) {
+      const newLast = await recalculateLastMessage(convStr);
+      if (newLast) {
+        updatedLastMessage = await Message.findById(newLast._id);
+      }
+    }
+
+    // Broadcast deletion to other participant
+    await handleConversationEvent(userId, convStr, {
+      type: "message_deleted",
+      conversationId: convStr,
+      messageId,
+      updatedLastMessage,
+    });
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Error deleting message:", error);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+// Edit a single message
+export const editMessage = async (req: AuthRequest, res: Response) => {
+  const userId = req.user!.id;
+  const { conversationId, messageId } = req.params;
+  const convStr = String(conversationId);
+  const { text } = req.body;
+
+  if (!text?.trim()) {
+    return res.status(400).json({
+      success: false,
+      message: "Text is required",
+    });
+  }
+
+  try {
+    const conversation = await Conversation.findById(convStr);
+    if (!conversation) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Conversation not found" });
+    }
+
+    const isParticipant = conversation.participants.some(
+      (p) => String(p) === userId,
+    );
+    if (!isParticipant) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not a participant in this conversation",
+      });
+    }
+
+    const message = await Message.findById(messageId);
+    if (!message) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Message not found" });
+    }
+
+    if (String(message.sender) !== userId) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only edit your own messages",
+      });
+    }
+
+    if (message.deleted) {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot edit a deleted message",
+      });
+    }
+
+    const updated = await Message.findByIdAndUpdate(
+      messageId,
+      {
+        text: text.trim(),
+        edited: true,
+        editedAt: new Date(),
+      },
+      { returnDocument: "after" },
+    );
+
+    // Broadcast update to other participant
+    await handleConversationEvent(userId, convStr, {
+      type: "message_updated",
+      conversationId: convStr,
+      messageId,
+      text: text.trim(),
+      editedAt: updated!.editedAt,
+    });
+
+    res.json({ success: true, message: updated });
+  } catch (error) {
+    console.error("Error editing message:", error);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+// Toggle a reaction on a message
+export const toggleReaction = async (req: AuthRequest, res: Response) => {
+  const userId = req.user!.id;
+  const { messageId } = req.params;
+  const { emoji } = req.body;
+
+  if (!emoji || typeof emoji !== "string") {
+    return res.status(400).json({
+      success: false,
+      message: "Emoji is required",
+    });
+  }
+
+  const maxRetries = 3;
+
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      const message = await Message.findById(messageId);
+      if (!message) {
+        return res
+          .status(404)
+          .json({ success: false, message: "Message not found" });
+      }
+
+      if (message.deleted) {
+        return res.status(400).json({
+          success: false,
+          message: "Cannot react to a deleted message",
+        });
+      }
+
+      const reactions = message.reactions || new Map();
+      const users = (reactions.get(emoji) as string[]) || [];
+
+      if (users.includes(userId)) {
+        const filtered = users.filter((u) => u !== userId);
+        if (filtered.length === 0) {
+          reactions.delete(emoji);
+        } else {
+          reactions.set(emoji, filtered);
+        }
+      } else {
+        users.push(userId);
+        reactions.set(emoji, users);
+      }
+
+      message.reactions = reactions;
+      await message.save();
+
+      await handleConversationEvent(userId, String(message.conversationId), {
+        type: "reaction_updated",
+        messageId,
+        reactions: Object.fromEntries(reactions),
+      });
+
+      return res.json({
+        success: true,
+        reactions: Object.fromEntries(reactions),
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.name === "VersionError" &&
+        attempt < maxRetries - 1
+      ) {
+        continue;
+      }
+      console.error("Error toggling reaction:", error);
+      return res
+        .status(500)
+        .json({ success: false, message: "Internal server error" });
+    }
+  }
+
+  return res
+    .status(500)
+    .json({ success: false, message: "Internal server error" });
 };
 
 // Delete a conversation and its messages

@@ -64,6 +64,8 @@ interface AppContextType {
 
   messages: Message[];
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
+  hasMoreMessages: boolean;
+  setHasMoreMessages: React.Dispatch<React.SetStateAction<boolean>>;
 
   activeConversationId: string | null;
   setActiveConversation: (id: string | null) => void;
@@ -71,6 +73,14 @@ interface AppContextType {
   fetchStories: () => Promise<void>;
   typingUsers: Record<string, boolean>;
   sendWsEvent: (data: object) => void;
+
+  deleteMessageApi: (conversationId: string, messageId: string) => Promise<void>;
+  editMessageApi: (
+    conversationId: string,
+    messageId: string,
+    text: string,
+  ) => Promise<void>;
+  toggleReactionApi: (messageId: string, emoji: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | null>(null);
@@ -93,6 +103,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [selectedConversation, setSelectedConversation] =
     useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [typingUsers, setTypingUsers] = useState<Record<string, boolean>>({});
   const [activeConversationId, setActiveConversationIdState] = useState<
     string | null
@@ -224,6 +235,80 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Delete a single message
+  const deleteMessageApi = useCallback(
+    async (conversationId: string, messageId: string) => {
+      // Optimistic: remove from local state immediately
+      setMessages((prev) => prev.filter((m) => m._id !== messageId));
+
+      try {
+        await api.delete(
+          `/api/messages/conversations/${conversationId}/messages/${messageId}`,
+        );
+      } catch (error) {
+        console.error("Error deleting message:", error);
+        // Rollback: refetch messages
+        try {
+          const { data } = await api.get(
+            `/api/messages/conversations/${conversationId}/messages?limit=50`,
+          );
+          if (data.success) {
+            setMessages(data.messages);
+          }
+        } catch {
+          // ignore rollback error
+        }
+      }
+    },
+    [],
+  );
+
+  // Edit a message
+  const editMessageApi = useCallback(
+    async (conversationId: string, messageId: string, text: string) => {
+      try {
+        const { data } = await api.put(
+          `/api/messages/conversations/${conversationId}/messages/${messageId}`,
+          { text },
+        );
+        if (data.success) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m._id === messageId
+                ? { ...m, text, edited: true, editedAt: data.message.editedAt }
+                : m,
+            ),
+          );
+        }
+      } catch (error) {
+        console.error("Error editing message:", error);
+      }
+    },
+    [],
+  );
+
+  // Toggle a reaction
+  const toggleReactionApi = useCallback(
+    async (messageId: string, emoji: string) => {
+      try {
+        const { data } = await api.post(
+          `/api/messages/${messageId}/reactions`,
+          { emoji },
+        );
+        if (data.success) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m._id === messageId ? { ...m, reactions: data.reactions } : m,
+            ),
+          );
+        }
+      } catch (error) {
+        console.error("Error toggling reaction:", error);
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!isSignedIn || !authLoaded || !userLoaded) {
       wsRef.current?.close();
@@ -311,11 +396,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       // Handle online status updates
       if (event.type === "online_status") {
-        const { userId, isOnline } = event;
+        const { userId, isOnline, lastSeen } = event;
         if (userId && isOnline !== undefined) {
           setUsers((prevUsers) =>
             prevUsers.map((user) =>
-              user._id === userId ? { ...user, isOnline } : user,
+              user._id === userId
+                ? { ...user, isOnline, ...(lastSeen ? { lastSeen } : {}) }
+                : user,
             ),
           );
           setConversations((prevConversations) =>
@@ -326,12 +413,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
                   participant: {
                     ...conversation.participant,
                     isOnline,
+                    ...(lastSeen ? { lastSeen } : {}),
                   },
                 };
               }
               return conversation;
             }),
           );
+          // Selected conversation too, so the open chat header updates live.
+          setSelectedConversation((prevSelected) => {
+            if (prevSelected?.participant?._id === userId) {
+              return {
+                ...prevSelected,
+                participant: {
+                  ...prevSelected.participant,
+                  isOnline,
+                  ...(lastSeen ? { lastSeen } : {}),
+                },
+              };
+            }
+            return prevSelected;
+          });
         }
       }
 
@@ -380,6 +482,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      // Handle chat deleted (whole conversation)
       if (event.type === "chat_deleted") {
         const { conversationId } = event;
         if (conversationId) {
@@ -395,6 +498,61 @@ export function AppProvider({ children }: { children: ReactNode }) {
             setMessages([]);
           }
         }
+      }
+
+      // Handle single message deleted
+      if (event.type === "message_deleted") {
+        const { conversationId, messageId, updatedLastMessage } = event;
+        if (!messageId) return;
+
+        // Remove from active conversation messages
+        if (conversationId === activeConversationIdRef.current) {
+          setMessages((prev) => prev.filter((m) => m._id !== messageId));
+        }
+
+        // Update conversation lastMessage
+        if (conversationId) {
+          setConversations((prev) =>
+            prev.map((c) => {
+              if (c._id !== conversationId) return c;
+              if (updatedLastMessage !== undefined) {
+                return { ...c, lastMessage: updatedLastMessage };
+              }
+              if (c.lastMessage?._id === messageId) {
+                return { ...c, lastMessage: undefined };
+              }
+              return c;
+            }),
+          );
+        }
+      }
+
+      // Handle message edited
+      if (event.type === "message_updated") {
+        const { conversationId, messageId, text, editedAt } = event;
+        if (!messageId) return;
+
+        if (conversationId === activeConversationIdRef.current) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m._id === messageId
+                ? { ...m, text, edited: true, editedAt }
+                : m,
+            ),
+          );
+        }
+      }
+
+      // Handle reaction updated
+      if (event.type === "reaction_updated") {
+        const { messageId, reactions } = event;
+        if (!messageId) return;
+
+        setMessages((prev) =>
+          prev.map((m) =>
+            m._id === messageId ? { ...m, reactions } : m,
+          ),
+        );
       }
     };
 
@@ -473,6 +631,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSelectedConversation,
         messages,
         setMessages,
+        hasMoreMessages,
+        setHasMoreMessages,
         activeConversationId,
         setActiveConversation,
         userStories,
@@ -480,6 +640,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         fetchStories,
         typingUsers,
         sendWsEvent,
+        deleteMessageApi,
+        editMessageApi,
+        toggleReactionApi,
       }}
     >
       {children}

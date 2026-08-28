@@ -5,11 +5,16 @@ export const styles = StyleSheet.create({
   row: { flexDirection: "row", marginBottom: 2 },
   rowMe: { justifyContent: "flex-end" },
   rowThem: { justifyContent: "flex-start" },
-  bubble: {
+  bubbleColumn: {
+    flexDirection: "column",
     maxWidth: "72%",
+  },
+  bubble: {
     overflow: "hidden",
     marginTop: 9,
   },
+  bubbleSelfMe: { alignSelf: "flex-end" },
+  bubbleSelfThem: { alignSelf: "flex-start" },
   bubbleMe: {
     borderRadius: 20,
     borderBottomRightRadius: 4,
@@ -19,6 +24,7 @@ export const styles = StyleSheet.create({
     borderBottomLeftRadius: 4,
     backgroundColor: "#f0f0f0",
   },
+  pressable: { flexDirection: "column" },
   senderName: {
     fontSize: 10,
     fontWeight: "700",
@@ -37,6 +43,7 @@ export const styles = StyleSheet.create({
   },
   msgTextMe: { color: Colors.onPrimary },
   msgTextThem: { color: Colors.onSurface },
+  deletedText: { fontStyle: "italic", opacity: 0.7 },
   footer: {
     flexDirection: "row",
     alignItems: "center",
@@ -49,4 +56,71 @@ export const styles = StyleSheet.create({
   timeText: { fontSize: 11 },
   timeMe: { color: `${Colors.onPrimary}88` },
   timeThem: { color: Colors.onSurfaceVariant },
+  // Reply quote block
+  replyBlock: {
+    marginHorizontal: 10,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderLeftWidth: 3,
+  },
+  replyBlockMe: {
+    backgroundColor: `${Colors.primaryDim}66`,
+    borderLeftColor: Colors.onPrimary,
+  },
+  replyBlockThem: {
+    backgroundColor: "#e3e5e8",
+    borderLeftColor: Colors.primary,
+  },
+  replySenderName: {
+    fontSize: 12,
+    fontWeight: "700",
+    marginBottom: 2,
+  },
+  replySenderNameMe: { color: Colors.onPrimary },
+  replySenderNameThem: { color: Colors.primary },
+  replyText: {
+    fontSize: 13,
+    lineHeight: 16,
+  },
+  replyTextMe: { color: `${Colors.onPrimary}CC` },
+  replyTextThem: { color: Colors.onSurfaceVariant },
+  // Reaction chips
+  reactionRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 3,
+    marginTop: 4,
+    alignItems: "center",
+  },
+  reactionRowRight: {
+    justifyContent: "flex-end",
+  },
+  reactionRowLeft: {
+    justifyContent: "flex-start",
+  },
+  reactionChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingLeft: 8,
+    paddingRight: 8,
+    paddingVertical: 3,
+    marginLeft: -3,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.surfaceHigh,
+    backgroundColor: "#ffffff",
+  },
+  reactionChipMe: { backgroundColor: Colors.surfaceLowest },
+  reactionMoreChip: {
+    marginLeft: 0,
+  },
+  reactionEmoji: { fontSize: 14 },
+  reactionCount: {
+    fontSize: 12,
+    color: Colors.onSurfaceVariant,
+  },
+  reactionCountMe: { color: Colors.onSurfaceVariant },
 });

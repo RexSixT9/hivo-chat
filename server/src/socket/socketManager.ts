@@ -109,11 +109,12 @@ export function initializeSocketServer(server: any) {
     ws.on("close", async () => {
       console.log(`WebSocket connection closed for user ${userId}.`);
       onlineUsers.delete(userId);
+      const lastSeen = new Date();
       await User.findByIdAndUpdate(userId, {
         isOnline: false,
-        lastSeen: new Date(),
+        lastSeen,
       });
-      broadcastOnlineStatus(userId, false);
+      broadcastOnlineStatus(userId, false, lastSeen);
     });
   });
 
@@ -121,11 +122,16 @@ export function initializeSocketServer(server: any) {
 }
 
 // Broadcast online status to all connected users
-export function broadcastOnlineStatus(userId: string, isOnline: boolean) {
+export function broadcastOnlineStatus(
+  userId: string,
+  isOnline: boolean,
+  lastSeen?: Date,
+) {
   const payload = JSON.stringify({
     type: "online_status",
     userId,
     isOnline,
+    ...(lastSeen ? { lastSeen: lastSeen.toISOString() } : {}),
   });
   onlineUsers.forEach((ws) => {
     if (ws.readyState === WebSocket.OPEN) {
