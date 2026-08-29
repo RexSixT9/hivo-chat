@@ -54,6 +54,21 @@ async function recalculateLastMessage(conversationId: string) {
   return lastMsg;
 }
 
+// Deletes a Cloudinary asset for a media URL. Uploads are stored under
+// "hivo-chat/conversations", so we rebuild the public_id from the URL path to
+// avoid leaving orphaned files. Best-effort: never throws.
+async function deleteMediaFromCloudinary(mediaUrl?: string) {
+  if (!mediaUrl) return;
+  const match = mediaUrl.match(/\/upload\/v\d+\/(.+)\.([a-z0-9]{1,10})$/i);
+  if (!match) return;
+  const publicId = match[1];
+  try {
+    await getCloudinary().uploader.destroy(publicId, { invalidate: true });
+  } catch (error) {
+    console.error("Error deleting media from Cloudinary:", error);
+  }
+}
+
 // Get or create a conversation
 export const getOrCreateConversation = async (
   req: AuthRequest,
@@ -110,10 +125,20 @@ export const getConversations = async (req: AuthRequest, res: Response) => {
 // Send a message
 export const sendMessage = async (req: AuthRequest, res: Response) => {
   const senderId = req.user!.id;
-  const { receiverId, conversationId, text, replyToMessageId } = req.body;
+  const {
+    receiverId,
+    conversationId,
+    text,
+    replyToMessageId,
+    mediaUrl: forwardedMediaUrl,
+    mediaType: forwardedMediaType,
+  } = req.body;
   const file = req.file;
 
-  if ((!conversationId && !receiverId) || (!text?.trim() && !file)) {
+  if (
+    (!conversationId && !receiverId) ||
+    (!text?.trim() && !file && !forwardedMediaUrl)
+  ) {
     return res.status(400).json({
       success: false,
       message:
@@ -124,7 +149,21 @@ export const sendMessage = async (req: AuthRequest, res: Response) => {
   let mediaUrl = "";
   let mediaType: "image" | "video" | undefined;
 
-  if (file) {
+  // Allow forwarding an already-hosted asset (e.g. a story reply) without
+  // re-uploading it. Never allow this for arbitrary external URLs - only
+  // Cloudinary-hosted content that this server uploaded.
+  if (!file && forwardedMediaUrl) {
+    if (typeof forwardedMediaUrl === "string" && forwardedMediaUrl.startsWith("https://res.cloudinary.com/")) {
+      mediaUrl = forwardedMediaUrl;
+      mediaType =
+        forwardedMediaType === "video" ? "video" : "image";
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid media URL.",
+      });
+    }
+  } else if (file) {
     const mediaError = await validateMedia(file, CHAT_VIDEO_MAX_SECONDS);
     if (mediaError) {
       return res.status(400).json({ success: false, message: mediaError });
@@ -365,6 +404,9 @@ export const deleteMessage = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    // Remove the uploaded media from Cloudinary before soft-deleting the message.
+    await deleteMediaFromCloudinary(message.mediaUrl);
+
     // Soft-delete: clear content, mark deleted
     await Message.findByIdAndUpdate(messageId, {
       deleted: true,
@@ -597,6 +639,17 @@ export const deleteConversation = async (req: AuthRequest, res: Response) => {
       type: "chat_deleted",
       conversationId,
     });
+
+    // Remove every uploaded media file from Cloudinary before purging the
+    // conversation, so no orphaned assets are left behind.
+    const mediaMessages = await Message.find({
+      conversationId,
+      mediaUrl: { $exists: true, $ne: "" },
+    }).select("mediaUrl");
+    await Promise.all(
+      mediaMessages.map((m) => deleteMediaFromCloudinary(m.mediaUrl)),
+    );
+
     await Message.deleteMany({ conversationId });
     await Conversation.findByIdAndDelete(conversationId);
 

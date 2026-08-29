@@ -54,7 +54,8 @@ function AuthGuard() {
 
     const firstSegment = segments[0];
     const inAuthGroup = firstSegment === "(auth)";
-    const isProtectedRoute = firstSegment === "(tabs)" || firstSegment === "chat";
+    const isProtectedRoute =
+      firstSegment === "(tabs)" || firstSegment === "chat" || firstSegment === "profile";
 
     if (!isSignedIn && !inAuthGroup) {
       router.replace("/(auth)");
@@ -96,6 +97,10 @@ export default function RootLayout() {
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen
                   name="chat/[id]"
+                  options={{ animation: "slide_from_right" }}
+                />
+                <Stack.Screen
+                  name="profile/[id]"
                   options={{ animation: "slide_from_right" }}
                 />
               </Stack>

@@ -39,10 +39,11 @@ export interface OverlayTheme {
 interface ContextActionOverlayProps {
   anchorRect: { x: number; y: number; width: number; height: number };
   quickEmojis: string[];
-  actions: ContextActionItem[];
+  actions?: ContextActionItem[];
   onSelectEmoji: (emoji: string) => void;
   onExpandEmoji: () => void;
   onClose: () => void;
+  emojiOnly?: boolean;
   theme?: Partial<OverlayTheme>;
 }
 
@@ -67,17 +68,20 @@ const DEFAULT_THEME: OverlayTheme = {
 export default function ContextActionOverlay({
   anchorRect,
   quickEmojis,
-  actions,
+  actions = [],
   onSelectEmoji,
   onExpandEmoji,
   onClose,
+  emojiOnly = false,
   theme,
 }: ContextActionOverlayProps) {
   const insets = useSafeAreaInsets();
   const t = { ...DEFAULT_THEME, ...theme };
 
   const [overlayH, setOverlayH] = useState(
-    PILL_HEIGHT + GAP + actions.length * 48 + 12,
+    emojiOnly
+      ? PILL_HEIGHT + 12
+      : PILL_HEIGHT + GAP + actions.length * 48 + 12,
   );
 
   // Gentle spring-pop from 0.85 -> 1.0 on mount (no bounce/slide).
@@ -105,11 +109,25 @@ export default function ContextActionOverlay({
   // the overlay below it instead of above.
   const flipped = anchorRect.y < overlayH + insets.top;
 
-  // Horizontal origin follows the bubble, clamped inside the screen margins.
-  const left = Math.max(
-    EDGE_MARGIN,
-    Math.min(anchorRect.x, SCREEN_W - MENU_WIDTH - EDGE_MARGIN),
-  );
+  // Horizontal origin. Emoji-only mode centers the pill over the bubble; the
+  // default column keeps its left edge aligned to the bubble. Both are clamped
+  // inside the screen margins.
+  let left: number;
+  if (emojiOnly) {
+    const pillW = MENU_WIDTH;
+    left = Math.max(
+      EDGE_MARGIN,
+      Math.min(
+        anchorRect.x + anchorRect.width / 2 - pillW / 2,
+        SCREEN_W - pillW - EDGE_MARGIN,
+      ),
+    );
+  } else {
+    left = Math.max(
+      EDGE_MARGIN,
+      Math.min(anchorRect.x, SCREEN_W - MENU_WIDTH - EDGE_MARGIN),
+    );
+  }
 
   const top = flipped
     ? anchorRect.y + anchorRect.height + GAP
@@ -121,24 +139,25 @@ export default function ContextActionOverlay({
     Math.min(top, SCREEN_H - overlayH - EDGE_MARGIN),
   );
 
-  const column = flipped ? (
+  const pill = (
+    <Pill
+      emojis={quickEmojis}
+      onSelectEmoji={onSelectEmoji}
+      onExpandEmoji={onExpandEmoji}
+      theme={t}
+    />
+  );
+
+  const column = emojiOnly ? (
+    pill
+  ) : flipped ? (
     <>
       <Menu actions={actions} theme={t} />
-      <Pill
-        emojis={quickEmojis}
-        onSelectEmoji={onSelectEmoji}
-        onExpandEmoji={onExpandEmoji}
-        theme={t}
-      />
+      {pill}
     </>
   ) : (
     <>
-      <Pill
-        emojis={quickEmojis}
-        onSelectEmoji={onSelectEmoji}
-        onExpandEmoji={onExpandEmoji}
-        theme={t}
-      />
+      {pill}
       <Menu actions={actions} theme={t} />
     </>
   );
@@ -159,6 +178,7 @@ export default function ContextActionOverlay({
       <Animated.View
         style={[
           styles.anchor,
+          emojiOnly && styles.anchorCentered,
           popStyle,
           { left, top: clampedTop, transformOrigin: flipped ? "top left" : "bottom left" },
         ]}
@@ -308,6 +328,9 @@ const styles = StyleSheet.create({
     position: "absolute",
     width: MENU_WIDTH,
     alignItems: "flex-start",
+  },
+  anchorCentered: {
+    alignItems: "center",
   },
   pill: {
     flexDirection: "row",

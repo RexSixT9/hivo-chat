@@ -5,6 +5,7 @@ export const styles = StyleSheet.create({
   row: { flexDirection: "row", marginBottom: 2 },
   rowMe: { justifyContent: "flex-end" },
   rowThem: { justifyContent: "flex-start" },
+  rowWithReactions: { marginBottom: 14 },
   bubbleColumn: {
     flexDirection: "column",
     maxWidth: "72%",
@@ -108,19 +109,20 @@ export const styles = StyleSheet.create({
   },
   replyTextMe: { color: `${Colors.onPrimary}CC` },
   replyTextThem: { color: Colors.onSurfaceVariant },
-  // Reaction chips
+  // Reaction chips: attached to the bottom corner of the bubble (overlapping
+  // its edge) like Telegram/WhatsApp, instead of a separate row below it.
   reactionRow: {
+    position: "absolute",
+    bottom: -13,
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 3,
-    marginTop: 4,
     alignItems: "center",
+    zIndex: 5,
   },
   reactionRowRight: {
-    justifyContent: "flex-end",
+    right: 3,
   },
   reactionRowLeft: {
-    justifyContent: "flex-start",
+    left: 3,
   },
   reactionChip: {
     flexDirection: "row",

@@ -16,6 +16,7 @@ interface BubbleProps {
   msg: Message;
   isMine: boolean;
   highlighted?: boolean;
+  onPress?: () => void;
   onLongPress?: () => void;
   onShowAllReactions?: () => void;
   reactions?: Record<string, string[]>;
@@ -27,6 +28,7 @@ export default function Bubble({
   msg,
   isMine,
   highlighted,
+  onPress,
   onLongPress,
   onShowAllReactions,
   reactions,
@@ -58,6 +60,7 @@ export default function Bubble({
 
   const bubbleBody = (
     <Pressable
+      onPress={onPress}
       onLongPress={showActions}
       style={bigEmoji ? styles.emojiPressable : styles.pressable}
     >
@@ -99,7 +102,13 @@ export default function Bubble({
   }, [reactions]);
 
   return (
-    <View style={[styles.row, isMine ? styles.rowMe : styles.rowThem]}>
+    <View
+      style={[
+        styles.row,
+        isMine ? styles.rowMe : styles.rowThem,
+        reactionChips && styles.rowWithReactions,
+      ]}
+    >
       <View style={styles.bubbleColumn}>
         {bubbleShell}
       {reactionChips && (

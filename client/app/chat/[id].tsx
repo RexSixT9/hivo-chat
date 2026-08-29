@@ -54,6 +54,7 @@ interface MessageRowProps {
   highlighted?: boolean;
   onToggleReaction: (msg: Message, emoji: string) => void;
   onOpenOptions: (msg: Message, rect: RowRect) => void;
+  onOpenEmoji: (msg: Message, rect: RowRect) => void;
   onShowAllReactions: (msg: Message) => void;
   onPressReply: (replyToId: string) => void;
 }
@@ -67,6 +68,7 @@ const MessageRow = React.memo(function MessageRow({
   highlighted,
   onToggleReaction,
   onOpenOptions,
+  onOpenEmoji,
   onShowAllReactions,
   onPressReply,
 }: MessageRowProps) {
@@ -76,6 +78,14 @@ const MessageRow = React.memo(function MessageRow({
       : undefined;
   const rowRef = React.useRef<View>(null);
 
+  // Single tap -> quick emoji bar anchored to this bubble.
+  const handlePress = () => {
+    rowRef.current?.measureInWindow((x, y, width, height) => {
+      onOpenEmoji(msg, { x, y, width, height });
+    });
+  };
+
+  // Long press -> message options (reply / copy / edit / delete).
   const handleLongPress = () => {
     rowRef.current?.measureInWindow((x, y, width, height) => {
       onOpenOptions(msg, { x, y, width, height });
@@ -92,6 +102,7 @@ const MessageRow = React.memo(function MessageRow({
         msg={msg}
         isMine={isMine}
         highlighted={highlighted}
+        onPress={handlePress}
         onLongPress={handleLongPress}
         reactions={reactionData}
         onShowAllReactions={() => onShowAllReactions(msg)}
@@ -104,6 +115,11 @@ const MessageRow = React.memo(function MessageRow({
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{
+    id: string;
+    storyMedia?: string;
+    caption?: string;
+  }>();
   const router = useRouter();
   const {
     auth,
@@ -131,6 +147,9 @@ export default function ChatScreen() {
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [mediaMime, setMediaMime] = useState<string>("image/jpeg");
   const [mediaName, setMediaName] = useState<string>("media.jpg");
+  // True when mediaUrl is an already-hosted (Cloudinary) URL forwarded from a
+  // story reply rather than a freshly picked local file.
+  const [remoteMedia, setRemoteMedia] = useState(false);
 
   // Reply & edit state
   const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
@@ -142,6 +161,9 @@ export default function ChatScreen() {
   // Message options + reactions detail sheets
   const [optionsMsg, setOptionsMsg] = useState<Message | null>(null);
   const [optionsRect, setOptionsRect] = useState<RowRect | null>(null);
+  // Single-tap quick emoji bar (anchored, emoji-only).
+  const [emojiMsg, setEmojiMsg] = useState<Message | null>(null);
+  const [emojiRect, setEmojiRect] = useState<RowRect | null>(null);
   const [reactionMsg, setReactionMsg] = useState<Message | null>(null);
 
   // Message highlighted after tapping a reply (to focus the original).
@@ -247,6 +269,23 @@ export default function ChatScreen() {
       messagesLoadedRef.current = false;
     };
   }, [setActiveConversation]);
+
+  // Story-reply prefill: opening a chat from a story reply carries the hosted
+  // story media + an optional caption. Prefill the composer (shared preview +
+  // text) so the user just hits send.
+  const storyReplyAppliedRef = useRef(false);
+  useEffect(() => {
+    if (storyReplyAppliedRef.current) return;
+    const storyMedia = params.storyMedia;
+    if (storyMedia) {
+      storyReplyAppliedRef.current = true;
+      setMediaUrl(storyMedia);
+      setMediaMime("image/jpeg");
+      setMediaName("story-reply.jpg");
+      setRemoteMedia(true);
+      if (params.caption) setText(params.caption);
+    }
+  }, [params.storyMedia, params.caption]);
 
   // Tracks whether the user is scrolled near the newest message so we only
   // auto-scroll when a new message arrives if they were already at the bottom.
@@ -510,11 +549,18 @@ export default function ChatScreen() {
         formData.append("text", text.trim());
       }
       if (mediaUrl) {
-        formData.append("file", {
-          uri: mediaUrl,
-          type: mediaMime,
-          name: mediaName,
-        } as any);
+        if (remoteMedia) {
+          // Story-reply forwarding: send the already-hosted Cloudinary URL so
+          // the server reuses it instead of re-uploading.
+          formData.append("mediaUrl", mediaUrl);
+          formData.append("mediaType", mediaMime.startsWith("video") ? "video" : "image");
+        } else {
+          formData.append("file", {
+            uri: mediaUrl,
+            type: mediaMime,
+            name: mediaName,
+          } as any);
+        }
       }
       if (replyToMessage) {
         formData.append("replyToMessageId", replyToMessage._id);
@@ -534,6 +580,7 @@ export default function ChatScreen() {
         pushConversationMessage(data.message);
         setText("");
         setMediaUrl(null);
+        setRemoteMedia(false);
         setReplyToMessage(null);
       }
     } catch (error: any) {
@@ -562,6 +609,16 @@ export default function ChatScreen() {
     setOptionsRect({ ...rect });
     setOptionsMsg(msg);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }, []);
+
+  // Single tap -> anchored quick-emoji bar. Deleted messages have nothing to
+  // react to.
+  const openEmoji = useCallback((msg: Message, rect: RowRect) => {
+    if (msg.deleted) return;
+    textInputRef.current?.blur();
+    setEmojiRect({ ...rect });
+    setEmojiMsg(msg);
+    Haptics.selectionAsync();
   }, []);
 
   // Opens the full reactions detail sheet.
@@ -643,6 +700,7 @@ export default function ChatScreen() {
           highlighted={highlightedMsgId === msg._id}
           onToggleReaction={handleToggleReaction}
           onOpenOptions={openOptions}
+          onOpenEmoji={openEmoji}
           onShowAllReactions={openReactions}
           onPressReply={scrollToMessage}
         />
@@ -654,6 +712,7 @@ export default function ChatScreen() {
       highlightedMsgId,
       handleToggleReaction,
       openOptions,
+      openEmoji,
       openReactions,
       scrollToMessage,
     ],
@@ -698,13 +757,23 @@ export default function ChatScreen() {
         </Pressable>
 
         <Pressable
-          onPress={() => {
+          onPress={() =>
+            router.push({
+              pathname: "/profile/[id]",
+              params: {
+                id: partner!._id,
+                name: headerName,
+                avatar: headerAvatar ?? "",
+                handle: partner!.handle ?? "",
+              },
+            })
+          }
+          onLongPress={() => {
             if (headerAvatar) {
               textInputRef.current?.blur();
               setViewImage(headerAvatar);
             }
           }}
-          disabled={!headerAvatar}
         >
           <Avatar
             name={headerName}
@@ -713,7 +782,20 @@ export default function ChatScreen() {
             online={partner?.isOnline}
           />
         </Pressable>
-        <View style={styles.headerInfo}>
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: "/profile/[id]",
+              params: {
+                id: partner!._id,
+                name: headerName,
+                avatar: headerAvatar ?? "",
+                handle: partner!.handle ?? "",
+              },
+            })
+          }
+          style={styles.headerInfo}
+        >
           <Text style={styles.headerName} numberOfLines={1}>
             {headerName}
           </Text>
@@ -725,7 +807,7 @@ export default function ChatScreen() {
           >
             {headerSub}
           </Text>
-        </View>
+        </Pressable>
 
         <View style={styles.headerActions}>
           <Pressable
@@ -1001,6 +1083,30 @@ export default function ChatScreen() {
             />
           );
         })()}
+
+      {emojiMsg &&
+        emojiRect && (
+          <ContextActionOverlay
+            anchorRect={emojiRect}
+            quickEmojis={CHAT_EMOJIS.slice(0, 5)}
+            emojiOnly
+            theme={{ destructiveColor: Colors.error }}
+            onSelectEmoji={(emoji) => {
+              handleToggleReaction(emojiMsg, emoji);
+              setEmojiMsg(null);
+              setEmojiRect(null);
+            }}
+            onExpandEmoji={() => {
+              setEmojiMsg(null);
+              setEmojiRect(null);
+              setEmojiTarget(emojiMsg);
+            }}
+            onClose={() => {
+              setEmojiMsg(null);
+              setEmojiRect(null);
+            }}
+          />
+        )}
 
       {reactionMsg && (
         <ReactionsSheet

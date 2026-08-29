@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   getCurrentUserProfile,
   getUsers,
+  getUserById,
   searchUsers,
   updateCurrentUserProfile,
 } from "../controllers/user.controller.js";
@@ -15,6 +16,8 @@ userRouter.use(authMiddleware);
 userRouter.get("/", getUsers);
 userRouter.get("/search", searchUsers);
 userRouter.get("/profile", getCurrentUserProfile);
+// Keep /:id last so it never shadows /search or /profile.
+userRouter.get("/:id", getUserById);
 userRouter.put(
   "/profile",
   avatarUpload.upload.single("avatar"),

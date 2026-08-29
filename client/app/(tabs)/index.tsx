@@ -5,8 +5,10 @@ import {
   Pressable,
   ActivityIndicator,
   FlatList,
+  RefreshControl,
+  Alert,
 } from "react-native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Conversation, UserStory } from "@/types";
 import { useFocusEffect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -16,17 +18,22 @@ import { Colors } from "@/constants/Colors";
 import StoriesBar from "@/components/StoriesBar";
 import StoryViewer from "@/components/StoryViewer";
 import ConvoItem from "@/components/ConvoItem";
+import BrandMark from "@/components/BrandMark";
 import { api, useAppContext } from "@/context/AppContext";
 
 export default function MessagesScreen() {
   const [search, setSearch] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [selectedStory, setSelectedStory] = useState<UserStory | null>(null);
 
   const {
+    auth,
     setSelectedConversation,
     conversations,
     setConversations,
+    deleteConversation,
+    fetchStories,
   } = useAppContext();
 
   const router = useRouter();
@@ -90,20 +97,95 @@ export default function MessagesScreen() {
       })
     : conversations;
 
-  const openConversation = (convo: Conversation) => {
-    setSelectedConversation(convo);
-    router.push(`/chat/${convo._id}`);
-  };
+  const openConversation = useCallback(
+    (convo: Conversation) => {
+      setSelectedConversation(convo);
+      router.push(`/chat/${convo._id}`);
+    },
+    [setSelectedConversation, router],
+  );
+
+  const confirmDelete = useCallback(
+    (convo: Conversation) => {
+      const peer = convo.participant?.name || "this conversation";
+      Alert.alert(
+        "Delete Conversation",
+        `Delete ${peer}? This action cannot be undone.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Delete",
+            style: "destructive",
+            onPress: async () => {
+              const ok = await deleteConversation(convo._id);
+              if (!ok) {
+                Alert.alert(
+                  "Error",
+                  "Failed to delete the conversation. Please try again.",
+                );
+              }
+            },
+          },
+        ],
+      );
+    },
+    [deleteConversation],
+  );
+
+  // Number of conversations with an unread message from the other person.
+  const unreadCount = useMemo(() => {
+    const me = auth.user?._id;
+    if (!me) return 0;
+    return conversations.filter(
+      (c) =>
+        !!c.lastMessage &&
+        !c.lastMessage.deleted &&
+        c.lastMessage.sender !== me &&
+        !c.lastMessage.read,
+    ).length;
+  }, [conversations, auth.user?._id]);
+
+  const closeStoryViewer = useCallback(() => {
+    setSelectedStory(null);
+    // Re-sync the story rail with the server's authoritative "seen" state so
+    // a ring clears deterministically after a viewing session (the in-memory
+    // markStorySeen update can be lost if it failed or raced a fetch).
+    fetchStories();
+  }, [fetchStories]);
+
+  const renderItem = useCallback(
+    ({ item }: { item: Conversation }) => (
+      <ConvoItem
+        convo={item}
+        onPress={openConversation}
+        onLongPress={confirmDelete}
+        selected={false}
+      />
+    ),
+    [openConversation, confirmDelete],
+  );
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchConversations(true).finally(() => setRefreshing(false));
+  }, [fetchConversations]);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.title}>Conversations</Text>
+        <View style={styles.headerLeft}>
+          <BrandMark size={30} />
+          <Text style={styles.title}>Conversations</Text>
+        </View>
         <View style={styles.headerRight}>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{conversations.length}</Text>
-          </View>
+          {unreadCount > 0 && (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </Text>
+            </View>
+          )}
         </View>
       </View>
 
@@ -116,9 +198,12 @@ export default function MessagesScreen() {
           onChangeText={setSearch}
           placeholder="Search conversations..."
           placeholderTextColor={Colors.outlineVariant}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
         />
         {search.length > 0 && (
-          <Pressable onPress={() => setSearch("")}>
+          <Pressable onPress={() => setSearch("")} hitSlop={8}>
             <Ionicons
               name="close-circle"
               size={16}
@@ -133,7 +218,7 @@ export default function MessagesScreen() {
       {selectedStory && (
         <StoryViewer
           userStory={selectedStory}
-          onClose={() => setSelectedStory(null)}
+          onClose={closeStoryViewer}
         />
       )}
 
@@ -151,14 +236,19 @@ export default function MessagesScreen() {
         <FlatList
           data={filtered}
           keyExtractor={(item) => item._id}
+          style={styles.list}
           contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => (
-            <ConvoItem
-              convo={item}
-              onPress={() => openConversation(item)}
-              selected={false}
+          initialNumToRender={10}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={Colors.primary}
+              colors={[Colors.primary]}
             />
-          )}
+          }
+          renderItem={renderItem}
           ListEmptyComponent={
             <View style={styles.empty}>
               <Ionicons
@@ -166,7 +256,11 @@ export default function MessagesScreen() {
                 size={44}
                 color={Colors.outlineVariant}
               />
-              <Text style={styles.emptyTitle}>No conversations found.</Text>
+              <Text style={styles.emptyTitle}>
+                {search
+                  ? "No conversations match your search."
+                  : "No conversations found."}
+              </Text>
               <Text style={styles.emptySubtitle}>
                 Start a new conversation by searching for users or creating a
                 new chat.
@@ -175,6 +269,15 @@ export default function MessagesScreen() {
           }
         />
       )}
+
+      {/* New chat FAB */}
+      <Pressable
+        style={styles.fab}
+        onPress={() => router.push("/(tabs)/search")}
+        accessibilityLabel="Start a new chat"
+      >
+        <Ionicons name="add" size={28} color={Colors.onPrimary} />
+      </Pressable>
     </SafeAreaView>
   );
 }

@@ -7,6 +7,7 @@ export interface User {
     bio?: string;
     isOnline: boolean;
     lastSeen: string;
+    createdAt?: string;
 }
 
 export interface Message {
@@ -38,11 +39,20 @@ export interface Conversation {
     updatedAt: string;
 }
 
+export interface StoryViewer {
+    _id: string;
+    name: string;
+    handle?: string;
+    avatar?: string;
+}
+
 export interface Story {
     _id: string;
     user: User;
     mediaUrl: string;
     mediaType: "image" | "video";
+    viewedBy?: string[];
+    viewers?: StoryViewer[];
     createdAt: string;
 }
 

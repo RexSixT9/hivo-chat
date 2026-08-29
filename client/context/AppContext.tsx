@@ -2,6 +2,8 @@ import {
   AuthState,
   Conversation,
   Message,
+  Story,
+  StoryViewer,
   User,
   UserStory,
   WsEvent,
@@ -71,10 +73,14 @@ interface AppContextType {
   setActiveConversation: (id: string | null) => void;
 
   fetchStories: () => Promise<void>;
+  markStorySeen: (storyId: string) => Promise<void>;
+  deleteStoryApi: (storyId: string) => Promise<boolean>;
+  getOrCreateConversation: (targetUserId: string) => Promise<Conversation | null>;
   typingUsers: Record<string, boolean>;
   sendWsEvent: (data: object) => void;
 
   deleteMessageApi: (conversationId: string, messageId: string) => Promise<void>;
+  deleteConversation: (conversationId: string) => Promise<boolean>;
   editMessageApi: (
     conversationId: string,
     messageId: string,
@@ -235,6 +241,70 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Mark a story as seen by the caller.
+  const markStorySeen = useCallback(async (storyId: string) => {
+    try {
+      const { data } = await api.post(`/api/stories/${storyId}/seen`);
+      if (data.success) {
+        // Reflect locally so rings update immediately without a refetch. Use
+        // the server's authoritative viewedBy (includes the caller).
+        setUserStories((prev) =>
+          prev.map((us) => ({
+            ...us,
+            stories: us.stories.map((s) =>
+              s._id !== storyId ? s : { ...s, viewedBy: data.viewedBy },
+            ),
+          })),
+        );
+      }
+    } catch (error) {
+      console.error("Error marking story seen:", error);
+    }
+  }, []);
+
+  // Delete the caller's own story (removes Cloudinary media server-side).
+  const deleteStoryApi = useCallback(async (storyId: string) => {
+    try {
+      await api.delete(`/api/stories/${storyId}`);
+      setUserStories((prev) =>
+        prev
+          .map((us) => ({
+            ...us,
+            stories: us.stories.filter((s) => s._id !== storyId),
+          }))
+          .filter((us) => us.stories.length > 0),
+      );
+      return true;
+    } catch (error) {
+      console.error("Error deleting story:", error);
+      return false;
+    }
+  }, []);
+
+  // Get (or create) the 1-on-1 conversation with a user, so a story reply can
+  // jump straight into that chat.
+  const getOrCreateConversation = useCallback(
+    async (targetUserId: string) => {
+      try {
+        const { data } = await api.get(
+          `/api/messages/conversations/with/${targetUserId}`,
+        );
+        if (data.success) {
+          setConversations((prev) => {
+            if (prev.some((c) => c._id === data.conversation._id)) return prev;
+            return [data.conversation, ...prev];
+          });
+          return data.conversation as Conversation;
+        }
+        return null;
+      } catch (error) {
+        console.error("Error getting/creating conversation:", error);
+        return null;
+      }
+    },
+    [],
+  );
+
   // Delete a single message
   const deleteMessageApi = useCallback(
     async (conversationId: string, messageId: string) => {
@@ -258,6 +328,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } catch {
           // ignore rollback error
         }
+      }
+    },
+    [],
+  );
+
+  // Delete an entire conversation
+  const deleteConversation = useCallback(
+    async (conversationId: string): Promise<boolean> => {
+      try {
+        const { data } = await api.delete(
+          `/api/messages/conversations/${conversationId}`,
+        );
+        if (data.success) {
+          setConversations((prev) =>
+            prev.filter((c) => c._id !== conversationId),
+          );
+          return true;
+        }
+        return false;
+      } catch (error) {
+        console.error("Error deleting conversation:", error);
+        return false;
       }
     },
     [],
@@ -554,6 +646,73 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ),
         );
       }
+
+      // Handle a friend posting a new story (or our own story).
+      if (event.type === "story_created") {
+        const story = event.story as Story;
+        if (!story?._id || !story.user?._id) return;
+        const uid = story.user._id;
+        setUserStories((prev) => {
+          const existing = prev.find((us) => us.user._id === uid);
+          const newStory = {
+            ...story,
+            viewedBy: story.viewedBy ?? [],
+            viewers: story.viewers ?? [],
+          };
+          if (!existing) {
+            return [{ user: story.user, stories: [newStory] }, ...prev];
+          }
+          return prev.map((us) =>
+            us.user._id !== uid
+              ? us
+              : {
+                  ...us,
+                  user: story.user,
+                  stories: us.stories.some((s) => s._id === newStory._id)
+                    ? us.stories
+                    : [newStory, ...us.stories],
+                },
+          );
+        });
+      }
+
+      // Handle a friend deleting a story.
+      if (event.type === "story_deleted") {
+        const { storyId, userId } = event;
+        if (!storyId) return;
+        setUserStories((prev) =>
+          prev
+            .map((us) =>
+              us.user._id === userId
+                ? { ...us, stories: us.stories.filter((s) => s._id !== storyId) }
+                : us,
+            )
+            .filter((us) => us.stories.length > 0),
+        );
+      }
+
+      // Handle our own story receiving a new viewer (ring / seen list update).
+      if (event.type === "story_seen") {
+        const { storyId, viewedBy, viewer } = event as {
+          storyId?: string;
+          viewedBy?: string[];
+          viewer?: StoryViewer;
+        };
+        if (!storyId) return;
+        setUserStories((prev) =>
+          prev.map((us) => ({
+            ...us,
+            stories: us.stories.map((s) => {
+              if (s._id !== storyId) return s;
+              const nextViewers = [...(s.viewers ?? [])];
+              if (viewer?._id && !nextViewers.some((v) => v._id === viewer._id)) {
+                nextViewers.push(viewer);
+              }
+              return { ...s, viewedBy: viewedBy ?? s.viewedBy, viewers: nextViewers };
+            }),
+          })),
+        );
+      }
     };
 
     const connectWebSocket = async () => {
@@ -576,6 +735,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
         ws.onopen = () => {
           retryCount = 0;
+          // Reconcile after any disconnect: story events that arrived while
+          // the socket was down are never replayed, so refresh stories and the
+          // conversation list to close the gap (fixes "story sometimes doesn't
+          // show up until I reopen the app").
+          fetchStories();
+          api
+            .get("/api/messages/conversations")
+            .then(({ data }) => {
+              if (isMounted && data.success) {
+                setConversations(data.conversations);
+              }
+            })
+            .catch(console.error);
         };
 
         ws.onmessage = (e) => handleEvent(e.data);
@@ -614,7 +786,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [isSignedIn, authLoaded, userLoaded, pushConversationMessage]);
+  }, [isSignedIn, authLoaded, userLoaded, pushConversationMessage, fetchStories]);
 
   return (
     <AppContext.Provider
@@ -638,9 +810,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         userStories,
         setUserStories,
         fetchStories,
+        markStorySeen,
+        deleteStoryApi,
+        getOrCreateConversation,
         typingUsers,
         sendWsEvent,
         deleteMessageApi,
+        deleteConversation,
         editMessageApi,
         toggleReactionApi,
       }}
