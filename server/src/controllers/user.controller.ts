@@ -8,26 +8,31 @@ import { broadcastUserUpdate } from "../socket/socketManager.js";
 // Get all users
 export const getUsers = async (req: AuthRequest, res: Response) => {
   const users = await User.find({ _id: { $ne: req.user!.id } }).select(
-    "name email handle avatar bio isOnline lastSeen",
+    "name handle avatar bio isOnline lastSeen",
   );
   res.status(200).json({ success: true, users });
 };
 
+// Escape regex metacharacters to prevent invalid regex / ReDoS injections
+function escapeRegex(str: string) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 // Search users by name, handle or email
 export const searchUsers = async (req: AuthRequest, res: Response) => {
   const { query } = req.query;
-  if (!query || typeof query !== "string") {
+  if (!query || typeof query !== "string" || !query.trim()) {
     return res
       .status(400)
       .json({ success: false, message: "Query parameter is required" });
   }
 
-  const regex = new RegExp(query, "i");
+  const regex = new RegExp(escapeRegex(query.trim()), "i");
   const users = await User.find({
     _id: { $ne: req.user!.id },
-    $or: [{ name: regex }, { handle: regex }, { email: regex }],
+    $or: [{ name: regex }, { handle: regex }],
   })
-    .select("name email handle avatar bio isOnline lastSeen")
+    .select("name handle avatar bio isOnline lastSeen")
     .limit(10);
 
   res.status(200).json({ success: true, users });

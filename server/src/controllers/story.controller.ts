@@ -3,6 +3,10 @@ import { AuthRequest } from "../middlewares/auth.middleware.js";
 import { getCloudinary } from "../config/cloudinary.js";
 import { Readable } from "stream";
 import Story from "../models/story.model.js";
+import {
+  STORY_VIDEO_MAX_SECONDS,
+  validateMedia,
+} from "../middlewares/upload.middleware.js";
 
 // Create a new story
 export const createStory = async (req: AuthRequest, res: Response) => {
@@ -16,6 +20,11 @@ export const createStory = async (req: AuthRequest, res: Response) => {
   }
 
   try {
+    const mediaError = await validateMedia(file, STORY_VIDEO_MAX_SECONDS);
+    if (mediaError) {
+      return res.status(400).json({ success: false, message: mediaError });
+    }
+
     const resourceType = file.mimetype.startsWith("video") ? "video" : "image";
     const uploadPromise = new Promise<{ secure_url: string }>(
       (resolve, reject) => {

@@ -26,9 +26,15 @@ export const styles = StyleSheet.create({
         opacity: 0.6,
     },
     time: { fontSize: 12, color: Colors.onSurfaceVariant, marginLeft: 8 },
+    lastRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        marginTop: 2,
+    },
     lastMsg: {
         fontSize: 12,
         color: Colors.onSurfaceVariant,
-        marginTop: 2,
+        flex: 1,
     },
 });

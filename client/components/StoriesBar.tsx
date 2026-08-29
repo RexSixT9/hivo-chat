@@ -1,12 +1,33 @@
 import { View, Text, FlatList, TouchableOpacity, Alert } from "react-native";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { styles } from "@/assets/styles/StoriesBar.styles";
 import { UserStory } from "@/types";
-import { dummyStoriesData } from "@/assets/assets";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
 import * as ImagePicker from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import Avatar from "./Avatar";
+import { api, useAppContext } from "@/context/AppContext";
+import { validateMedia } from "@/utils/mediaValidation";
+
+const STORY_IMAGE_MAX_EDGE = 1080;
+
+// Resizes (max 1080px long edge) and compresses (JPEG 80%) a picked image so
+// 24-hour stories don't waste Cloudinary storage. On failure the original is
+// uploaded unchanged.
+async function compressStoryImage(asset: ImagePicker.ImagePickerAsset) {
+  const context = ImageManipulator.manipulate(asset.uri);
+  const maxEdge = Math.max(asset.width, asset.height);
+  if (maxEdge > STORY_IMAGE_MAX_EDGE) {
+    const scale = STORY_IMAGE_MAX_EDGE / maxEdge;
+    context.resize({
+      width: Math.max(1, Math.round(asset.width * scale)),
+      height: Math.max(1, Math.round(asset.height * scale)),
+    });
+  }
+  const rendered = await context.renderAsync();
+  return rendered.saveAsync({ compress: 0.8, format: SaveFormat.JPEG });
+}
 
 interface StoriesBarProps {
   onViewStory: (us: UserStory) => void;
@@ -14,7 +35,12 @@ interface StoriesBarProps {
 
 export default function StoriesBar({ onViewStory }: StoriesBarProps) {
   const [uploading, setUploading] = useState(false);
-  const { userStories } = { userStories: dummyStoriesData };
+  const { userStories, fetchStories } = useAppContext();
+
+  useEffect(() => {
+    fetchStories();
+  }, [fetchStories]);
+
   const pickAndUpload = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
@@ -30,17 +56,53 @@ export default function StoriesBar({ onViewStory }: StoriesBarProps) {
     });
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
+
+    const validation = validateMedia(asset, "story");
+    if (!validation.ok) {
+      Alert.alert("Unsupported file", validation.message);
+      return;
+    }
+
+    // Videos upload as-is; images are compressed first to save storage.
+    let uploadUri = asset.uri;
+    let uploadMime = validation.mime;
+    let uploadName = asset.fileName || "story.jpg";
+    if (!validation.mime.startsWith("video")) {
+      try {
+        const compressed = await compressStoryImage(asset);
+        uploadUri = compressed.uri;
+        uploadMime = "image/jpeg";
+        uploadName = "story.jpg";
+      } catch (error) {
+        console.warn("Story image compression failed, using original:", error);
+      }
+    }
+
     const formData = new FormData();
     formData.append("file", {
-      uri: asset.uri,
-      type: asset.mimeType || "image/jpeg",
-      name: asset.fileName || "story.jpg",
+      uri: uploadUri,
+      type: uploadMime,
+      name: uploadName,
     } as any);
     setUploading(true);
-    setTimeout(() => {
+    try {
+      const { data } = await api.post("/api/stories", formData, {
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
+      });
+      if (data.success) {
+        fetchStories();
+      }
+    } catch (error: any) {
+      console.error("Error uploading story:", error);
+      Alert.alert(
+        "Upload Failed",
+        error.response?.data?.message || "Failed to upload the story.",
+      );
+    } finally {
       setUploading(false);
-      Alert.alert("Story uploaded successfully!");
-    }, 2000);
+    }
   };
 
   return (

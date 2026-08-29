@@ -1,7 +1,7 @@
 export interface User {
     _id: string;
     name: string;
-    email: string;
+    email?: string;
     handle: string;
     avatar?: string;
     bio?: string;
@@ -17,13 +17,23 @@ export interface Message {
     mediaUrl?: string;
     mediaType?: "image" | "video";
     read: boolean;
+    deleted?: boolean;
+    edited?: boolean;
+    editedAt?: string;
+    replyTo?: {
+        messageId: string;
+        senderName: string;
+        text?: string;
+        hasMedia?: boolean;
+    };
+    reactions?: Record<string, string[]>;
     createdAt: string;
     conversationId: string;
 }
 
 export interface Conversation {
     _id: string;
-    participant?: User; // For 1-on-1 chats
+    participant?: User;
     lastMessage?: Message;
     updatedAt: string;
 }

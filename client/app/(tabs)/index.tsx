@@ -6,10 +6,9 @@ import {
   ActivityIndicator,
   FlatList,
 } from "react-native";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Conversation, UserStory } from "@/types";
-import { useRouter } from "expo-router";
-import { dummyConversationData } from "@/assets/assets";
+import { useFocusEffect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { styles } from "@/assets/styles/MessagesScreen.styles";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,26 +16,70 @@ import { Colors } from "@/constants/Colors";
 import StoriesBar from "@/components/StoriesBar";
 import StoryViewer from "@/components/StoryViewer";
 import ConvoItem from "@/components/ConvoItem";
+import { api, useAppContext } from "@/context/AppContext";
 
 export default function MessagesScreen() {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
   const [search, setSearch] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [selectedStory, setSelectedStory] = useState<UserStory | null>(null);
 
-  const router = useRouter();
+  const {
+    setSelectedConversation,
+    conversations,
+    setConversations,
+  } = useAppContext();
 
-  const fetchConversations = async () => {
-    setLoading(true);
-    setTimeout(() => {
-      setConversations(dummyConversationData as any);
-      setLoading(false);
-    }, 1000);
-  };
+  const router = useRouter();
+  const retryRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    fetchConversations();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
+
+  const fetchConversations = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const { data } = await api.get<{
+          success: boolean;
+          conversations: Conversation[];
+        }>("/api/messages/conversations");
+        if (data.success) {
+          setConversations(data.conversations);
+        }
+        retryRef.current = 0;
+        if (!silent) setLoading(false);
+      } catch (error) {
+        console.error("Error fetching conversations:", error);
+        // Retry a few times with backoff, then give up rather than looping forever.
+        if (mountedRef.current && retryRef.current < 3) {
+          retryRef.current += 1;
+          setTimeout(() => fetchConversations(silent), 2000 * retryRef.current);
+        } else if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [setConversations],
+  );
+
+  // First focus: full load with spinner. Subsequent focuses (e.g. returning
+  // from a chat) reconcile silently so the list never flickers.
+  const firstFocusRef = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!firstFocusRef.current) {
+        firstFocusRef.current = true;
+        fetchConversations();
+      } else {
+        fetchConversations(true);
+      }
+    }, [fetchConversations]),
+  );
 
   const lowerSearch = search.toLowerCase();
   const filtered = search
@@ -46,7 +89,9 @@ export default function MessagesScreen() {
         return name.includes(lowerSearch) || handle.includes(lowerSearch);
       })
     : conversations;
+
   const openConversation = (convo: Conversation) => {
+    setSelectedConversation(convo);
     router.push(`/chat/${convo._id}`);
   };
 

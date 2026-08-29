@@ -5,16 +5,17 @@ import {
   TextInput,
   ActivityIndicator,
   FlatList,
+  Alert,
 } from "react-native";
-import React, { useEffect, useState } from "react";
-import type { User as IUser } from "@/types";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import type { Conversation, User as IUser } from "@/types";
 import { useRouter } from "expo-router";
-import { dummyUsers } from "@/assets/assets";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { styles } from "@/assets/styles/SearchScreen.styles";
 import { Colors } from "@/constants/Colors";
 import { Ionicons } from "@expo/vector-icons";
 import Avatar from "@/components/Avatar";
+import { api, useAppContext } from "@/context/AppContext";
 
 export default function Search() {
   const [search, setSearch] = useState<string>("");
@@ -22,22 +23,68 @@ export default function Search() {
   const [loading, setLoading] = useState<boolean>(false);
 
   const router = useRouter();
+  const retryRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  const fetchUsers = async () => {
+  const { setConversations, setSelectedConversation } = useAppContext();
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const fetchUsers = useCallback(async () => {
     setLoading(true);
-    setTimeout(() => {
-      setUsers(dummyUsers);
+    try {
+      const endpoint = search
+        ? `/api/users/search?query=${encodeURIComponent(search)}`
+        : "/api/users";
+      const { data } = await api.get<{ success: boolean; users: IUser[] }>(
+        endpoint,
+      );
+      if (data.success) {
+        setUsers(data.users);
+      }
+      retryRef.current = 0;
       setLoading(false);
-    }, 1000);
-  };
+    } catch (error: any) {
+      console.error("Error fetching users:", error);
+      // Retry a few times with backoff, then give up rather than looping forever.
+      if (mountedRef.current && retryRef.current < 3) {
+        retryRef.current += 1;
+        setTimeout(fetchUsers, 2000 * retryRef.current);
+      } else {
+        setLoading(false);
+      }
+    }
+  }, [search]);
 
   useEffect(() => {
     const timer = setTimeout(fetchUsers, 500);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [fetchUsers]);
 
-  const startChat = (user: IUser) => {
-    router.push(`/chat/${user._id}`);
+  const startChat = async (user: IUser) => {
+    try {
+      const { data } = await api.get<{
+        success: boolean;
+        conversation: Conversation;
+      }>(`/api/messages/conversations/with/${user._id}`);
+      if (data.success) {
+        setSelectedConversation(data.conversation);
+      }
+      setConversations((prev) =>
+        prev.some((c) => c._id === data.conversation._id)
+          ? prev
+          : [...prev, data.conversation],
+      );
+      router.push(`/chat/${data.conversation._id}`);
+    } catch (error) {
+      console.error("Error starting chat:", error);
+      Alert.alert("Error", "Failed to start chat. Please try again later.");
+    }
   };
 
   return (
@@ -94,9 +141,11 @@ export default function Search() {
                   <Text style={styles.userName}>{user.name}</Text>
                   <Text style={styles.userHandle}>@{user.handle}</Text>
                 </View>
-                <Text style={styles.userEmail} numberOfLines={1}>
-                  {user.email}
-                </Text>
+                {user.bio ? (
+                  <Text style={styles.userBio} numberOfLines={1}>
+                    {user.bio}
+                  </Text>
+                ) : null}
               </View>
             </Pressable>
           )}

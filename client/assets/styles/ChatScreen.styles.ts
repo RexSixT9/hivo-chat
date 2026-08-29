@@ -22,6 +22,7 @@ export const styles = StyleSheet.create({
     headerActions: { flexDirection: "row", gap: 2 },
     headerBtn: { padding: 8, borderRadius: 10 },
     messageList: { paddingHorizontal: 12, paddingVertical: 12 },
+    chatGap: { marginTop: 10 },
     typingRow: { paddingHorizontal: 16, paddingVertical: 4 },
     typingText: { fontSize: 11, color: Colors.primary, fontStyle: "italic" },
     inputBar: {
@@ -78,4 +79,47 @@ export const styles = StyleSheet.create({
     sendBtnDisabled: { opacity: 0.4 },
     emptyState: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
     emptyText: { fontSize: 15, color: Colors.onSurfaceVariant },
+    // Reply preview bar
+    replyPreview: {
+        flexDirection: "row",
+        alignItems: "center",
+        marginBottom: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 12,
+        backgroundColor: Colors.primaryContainer,
+        overflow: "hidden",
+    },
+    replyPreviewContent: { flex: 1, minWidth: 0 },
+    replyPreviewLabel: {
+        fontSize: 12,
+        fontWeight: "700",
+        color: Colors.onPrimaryContainer,
+    },
+    replyPreviewText: {
+        fontSize: 13,
+        color: Colors.onPrimaryContainer,
+        opacity: 0.8,
+        marginTop: 1,
+    },
+    replyPreviewCancel: { padding: 4 },
+    // Edit banner
+    editBanner: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        marginBottom: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 12,
+        backgroundColor: Colors.primaryContainer,
+    },
+    editBannerText: {
+        fontSize: 13,
+        fontWeight: "600",
+        color: Colors.onPrimaryContainer,
+    },
+    editBannerCancel: { padding: 4 },
+    // Load more spinner
+    loadingFooter: { paddingVertical: 12, alignItems: "center" },
 });
