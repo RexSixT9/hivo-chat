@@ -10,6 +10,7 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ClerkLoaded, ClerkProvider, useAuth } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useEffect, useRef } from "react";
 import { Colors } from "@/constants/Colors";
 import { View, ActivityIndicator } from "react-native";
@@ -87,18 +88,20 @@ export default function RootLayout() {
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
       <ClerkLoaded>
         <GestureHandlerRootView style={{ flex: 1 }}>
-          <AppProvider>
-            <AuthGuard />
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="(auth)" />
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen
-                name="chat/[id]"
-                options={{ animation: "slide_from_right" }}
-              />
-            </Stack>
-            <StatusBar style="dark" />
-          </AppProvider>
+          <KeyboardProvider>
+            <AppProvider>
+              <AuthGuard />
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen name="(auth)" />
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen
+                  name="chat/[id]"
+                  options={{ animation: "slide_from_right" }}
+                />
+              </Stack>
+              <StatusBar style="dark" />
+            </AppProvider>
+          </KeyboardProvider>
         </GestureHandlerRootView>
       </ClerkLoaded>
     </ClerkProvider>

@@ -24,7 +24,7 @@ export const styles = StyleSheet.create({
     messageList: {
         paddingHorizontal: 12,
         paddingTop: 16,
-        paddingBottom: 12,
+        paddingBottom: 56,
     },
     chatGap: { marginTop: 10 },
     typingRow: { paddingHorizontal: 16, paddingVertical: 4 },

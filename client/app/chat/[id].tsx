@@ -2,8 +2,6 @@ import {
   View,
   Text,
   Pressable,
-  KeyboardAvoidingView,
-  Platform,
   ActivityIndicator,
   FlatList,
   Image,
@@ -12,6 +10,11 @@ import {
   ListRenderItemInfo,
 } from "react-native";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
+import { useKeyboardHandler } from "react-native-keyboard-controller";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { styles } from "@/assets/styles/ChatScreen.styles";
 import { Ionicons } from "@expo/vector-icons";
@@ -19,10 +22,10 @@ import { Colors } from "@/constants/Colors";
 import { formatTime } from "@/utils/formatTime";
 import Avatar from "@/components/Avatar";
 import Bubble from "@/components/Bubble";
-import EmojiPicker from "@/components/EmojiPicker";
-import MessageOptionsSheet, {
-  type MessageOption,
-} from "@/components/MessageOptionsSheet";
+import EmojiPicker, { CHAT_EMOJIS } from "@/components/EmojiPicker";
+import ContextActionOverlay, {
+  type ContextActionItem,
+} from "@/components/ContextActionOverlay";
 import ReactionsSheet from "@/components/ReactionsSheet";
 import Lightbox from "@/components/Lightbox";
 import * as Clipboard from "expo-clipboard";
@@ -37,13 +40,20 @@ import { validateMedia } from "@/utils/mediaValidation";
 
 const PAGE_SIZE = 30;
 
+interface RowRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface MessageRowProps {
   msg: Message;
   isMine: boolean;
   showGap: boolean;
   highlighted?: boolean;
   onToggleReaction: (msg: Message, emoji: string) => void;
-  onOpenOptions: (msg: Message) => void;
+  onOpenOptions: (msg: Message, rect: RowRect) => void;
   onShowAllReactions: (msg: Message) => void;
   onPressReply: (replyToId: string) => void;
 }
@@ -64,13 +74,25 @@ const MessageRow = React.memo(function MessageRow({
     msg.reactions && Object.keys(msg.reactions).length > 0
       ? msg.reactions
       : undefined;
+  const rowRef = React.useRef<View>(null);
+
+  const handleLongPress = () => {
+    rowRef.current?.measureInWindow((x, y, width, height) => {
+      onOpenOptions(msg, { x, y, width, height });
+    });
+  };
+
   return (
-    <View style={showGap ? styles.chatGap : undefined}>
+    <View
+      ref={rowRef}
+      collapsable={false}
+      style={showGap ? styles.chatGap : undefined}
+    >
       <Bubble
         msg={msg}
         isMine={isMine}
         highlighted={highlighted}
-        onLongPress={() => onOpenOptions(msg)}
+        onLongPress={handleLongPress}
         reactions={reactionData}
         onShowAllReactions={() => onShowAllReactions(msg)}
         onToggleReaction={(emoji) => onToggleReaction(msg, emoji)}
@@ -119,6 +141,7 @@ export default function ChatScreen() {
 
   // Message options + reactions detail sheets
   const [optionsMsg, setOptionsMsg] = useState<Message | null>(null);
+  const [optionsRect, setOptionsRect] = useState<RowRect | null>(null);
   const [reactionMsg, setReactionMsg] = useState<Message | null>(null);
 
   // Message highlighted after tapping a reply (to focus the original).
@@ -128,11 +151,31 @@ export default function ChatScreen() {
   const [viewImage, setViewImage] = useState<string | null>(null);
 
   const insets = useSafeAreaInsets();
+  // Animated keyboard height so the input bar rides above the keyboard on both
+  // platforms (handles edge-to-edge Android where adjustResize is unreliable).
+  const keyboardHeight = useSharedValue(0);
+  useKeyboardHandler(
+    {
+      onMove: (e) => {
+        "worklet";
+        keyboardHeight.value = Math.max(e.height, 0);
+      },
+      onEnd: (e) => {
+        "worklet";
+        keyboardHeight.value = Math.max(e.height, 0);
+      },
+    },
+    [],
+  );
+  const keyboardSpacerStyle = useAnimatedStyle(() => ({
+    height: keyboardHeight.value,
+  }));
   const flatListRef = useRef<FlatList>(null);
   // True once the current loaded conversation has been scrolled to its newest
   // message on first layout (non-inverted list starts at the top). Reset each
   // time a conversation begins loading so the next layout lands on the latest.
   const didInitialScrollRef = useRef(false);
+  const initialScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const textInputRef = useRef<TextInput>(null);
   // Tracks which conversation currently has messages loaded in state, so we
@@ -258,15 +301,29 @@ export default function ChatScreen() {
   useEffect(() => {
     if (loading) {
       didInitialScrollRef.current = false;
+      if (initialScrollTimerRef.current) {
+        clearTimeout(initialScrollTimerRef.current);
+        initialScrollTimerRef.current = null;
+      }
     }
   }, [loading]);
 
   // On the first layout of a loaded conversation, jump to the newest message at
-  // the bottom (non-inverted list renders oldest-first from the top).
+  // the bottom (non-inverted list renders oldest-first from the top). The list
+  // renders rows in batches, so we re-scroll on each content-size change during
+  // a short settling window — otherwise the viewport gets pinned to the oldest
+  // message (message[0]) and the user has to scroll down manually.
   const handleContentSizeChange = useCallback(() => {
     if (!didInitialScrollRef.current) {
-      didInitialScrollRef.current = true;
-      flatListRef.current?.scrollToEnd({ animated: false });
+      if (initialScrollTimerRef.current) {
+        clearTimeout(initialScrollTimerRef.current);
+      }
+      initialScrollTimerRef.current = setTimeout(() => {
+        didInitialScrollRef.current = true;
+      }, 300);
+      requestAnimationFrame(() => {
+        flatListRef.current?.scrollToEnd({ animated: false });
+      });
     }
   }, []);
 
@@ -499,11 +556,12 @@ export default function ChatScreen() {
   );
 
   // Opens the message options sheet. Deleted messages have nothing to offer.
-  const openOptions = useCallback((msg: Message) => {
+  const openOptions = useCallback((msg: Message, rect: RowRect) => {
     if (msg.deleted) return;
     textInputRef.current?.blur();
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setOptionsRect({ ...rect });
     setOptionsMsg(msg);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }, []);
 
   // Opens the full reactions detail sheet.
@@ -684,11 +742,7 @@ export default function ChatScreen() {
       </View>
 
       {/* Messages */}
-      <KeyboardAvoidingView
-        style={styles.kav}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 56 : 0}
-      >
+      <View style={styles.kav}>
         {loading ? (
           <ActivityIndicator
             style={{ flex: 1 }}
@@ -704,7 +758,7 @@ export default function ChatScreen() {
             onStartReached={loadOlderMessages}
             onStartReachedThreshold={0.5}
             maintainVisibleContentPosition={{
-              minIndexForVisible: 0,
+              minIndexForVisible: 1,
               autoscrollToTopThreshold: 100,
             }}
             ListHeaderComponent={
@@ -851,7 +905,8 @@ export default function ChatScreen() {
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
+        <Animated.View style={keyboardSpacerStyle} />
+      </View>
 
       {/* Overlays - rendered OUTSIDE the keyboard view so they cover the whole
           screen (header included) and never conflict with the keyboard. */}
@@ -870,17 +925,17 @@ export default function ChatScreen() {
       )}
 
       {optionsMsg &&
+        optionsRect &&
         (() => {
-          const options: MessageOption[] = [
-            {
-              icon: "heart-outline",
-              label: "React",
-              onPress: () => setEmojiTarget(optionsMsg),
-            },
+          const actions: ContextActionItem[] = [
             {
               icon: "arrow-undo-outline",
               label: "Reply",
-              onPress: () => setReplyToMessage(optionsMsg),
+              onPress: () => {
+                setOptionsMsg(null);
+                setOptionsRect(null);
+                setReplyToMessage(optionsMsg);
+              },
             },
             ...(optionsMsg.text
               ? [
@@ -889,6 +944,8 @@ export default function ChatScreen() {
                     label: "Copy",
                     onPress: () => {
                       Clipboard.setStringAsync(optionsMsg.text ?? "");
+                      setOptionsMsg(null);
+                      setOptionsRect(null);
                     },
                   },
                 ]
@@ -898,7 +955,11 @@ export default function ChatScreen() {
                   {
                     icon: "create-outline" as const,
                     label: "Edit",
-                    onPress: () => handleEditMessage(optionsMsg),
+                    onPress: () => {
+                      setOptionsMsg(null);
+                      setOptionsRect(null);
+                      handleEditMessage(optionsMsg);
+                    },
                   },
                 ]
               : []),
@@ -908,15 +969,35 @@ export default function ChatScreen() {
                     icon: "trash-outline" as const,
                     label: "Delete",
                     color: Colors.error,
-                    onPress: () => handleDeleteMessage(optionsMsg),
+                    onPress: () => {
+                      setOptionsMsg(null);
+                      setOptionsRect(null);
+                      handleDeleteMessage(optionsMsg);
+                    },
                   },
                 ]
               : []),
           ];
           return (
-            <MessageOptionsSheet
-              options={options}
-              onClose={() => setOptionsMsg(null)}
+            <ContextActionOverlay
+              anchorRect={optionsRect}
+              quickEmojis={CHAT_EMOJIS.slice(0, 5)}
+              actions={actions}
+              theme={{ destructiveColor: Colors.error }}
+              onSelectEmoji={(emoji) => {
+                handleToggleReaction(optionsMsg, emoji);
+                setOptionsMsg(null);
+                setOptionsRect(null);
+              }}
+              onExpandEmoji={() => {
+                setOptionsMsg(null);
+                setOptionsRect(null);
+                setEmojiTarget(optionsMsg);
+              }}
+              onClose={() => {
+                setOptionsMsg(null);
+                setOptionsRect(null);
+              }}
             />
           );
         })()}

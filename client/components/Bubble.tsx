@@ -10,6 +10,7 @@ import { formatTime } from "@/utils/formatTime";
 import { Ionicons } from "@expo/vector-icons";
 import Lightbox from "./Lightbox";
 import { withImageWidth } from "@/utils/cloudinaryUrl";
+import { isSingleEmoji } from "@/utils/isEmojiOnly";
 
 interface BubbleProps {
   msg: Message;
@@ -32,8 +33,19 @@ export default function Bubble({
   onToggleReaction,
   onPressReply,
 }: BubbleProps) {
+  // A message whose text is exactly one emoji (no media/reply/deleted) renders
+  // as a large floating emoji like modern chat apps, with no chat-bubble
+  // background.
+  const bigEmoji =
+    isSingleEmoji(msg.text) && !msg.mediaUrl && !msg.replyTo && !msg.deleted;
+
   const content = (
-    <BubbleContent msg={msg} isMine={isMine} onPressReply={onPressReply} />
+    <BubbleContent
+      msg={msg}
+      isMine={isMine}
+      isBigEmoji={bigEmoji}
+      onPressReply={onPressReply}
+    />
   );
 
   const showActions = () => {
@@ -43,6 +55,34 @@ export default function Bubble({
   const highlightOverlay = highlighted ? (
     <View pointerEvents="none" style={styles.highlightOverlay} />
   ) : null;
+
+  const bubbleBody = (
+    <Pressable
+      onLongPress={showActions}
+      style={bigEmoji ? styles.emojiPressable : styles.pressable}
+    >
+      {content}
+    </Pressable>
+  );
+
+  const bubbleShell = bigEmoji ? (
+    <View style={styles.emojiBubble}>{bubbleBody}</View>
+  ) : isMine ? (
+    <LinearGradient
+      colors={[Colors.primary, Colors.primaryContainer]}
+      style={[styles.bubbleMe, styles.bubble, styles.bubbleSelfMe]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+    >
+      {bubbleBody}
+      {highlightOverlay}
+    </LinearGradient>
+  ) : (
+    <View style={[styles.bubbleThem, styles.bubble, styles.bubbleSelfThem]}>
+      {bubbleBody}
+      {highlightOverlay}
+    </View>
+  );
 
   // Memoize reaction chip computation so it only re-runs when the reactions
   // object reference actually changes (not on every unrelated re-render).
@@ -61,36 +101,7 @@ export default function Bubble({
   return (
     <View style={[styles.row, isMine ? styles.rowMe : styles.rowThem]}>
       <View style={styles.bubbleColumn}>
-        {isMine ? (
-          <LinearGradient
-            colors={[Colors.primary, Colors.primaryContainer]}
-            style={[
-              styles.bubbleMe,
-              styles.bubble,
-              styles.bubbleSelfMe,
-            ]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <Pressable onLongPress={showActions} style={styles.pressable}>
-              {content}
-            </Pressable>
-            {highlightOverlay}
-          </LinearGradient>
-        ) : (
-          <View
-            style={[
-              styles.bubbleThem,
-              styles.bubble,
-              styles.bubbleSelfThem,
-            ]}
-          >
-            <Pressable onLongPress={showActions} style={styles.pressable}>
-              {content}
-            </Pressable>
-            {highlightOverlay}
-          </View>
-        )}
+        {bubbleShell}
       {reactionChips && (
         <View
           style={[
@@ -147,10 +158,12 @@ export default function Bubble({
 const BubbleContent = React.memo(function BubbleContentInner({
   msg,
   isMine,
+  isBigEmoji,
   onPressReply,
 }: {
   msg: Message;
   isMine: boolean;
+  isBigEmoji?: boolean;
   onPressReply?: (replyToId: string) => void;
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -260,33 +273,64 @@ const BubbleContent = React.memo(function BubbleContentInner({
           )}
         </View>
       )}
-      {msg.text && (
-        <Text
-          style={[
-            styles.msgText,
-            isMine ? styles.msgTextMe : styles.msgTextThem,
-          ]}
-        >
-          {msg.text}
-        </Text>
+      {isBigEmoji ? (
+        <>
+          <Text style={styles.bigEmoji}>{msg.text}</Text>
+          <View
+            style={[
+              styles.footer,
+              styles.bigEmojiFooter,
+              isMine ? styles.footerRight : styles.footerLeft,
+            ]}
+          >
+            <Text
+              style={[styles.timeText, isMine ? styles.timeMe : styles.timeThem]}
+            >
+              {formatTime(msg.createdAt)}
+            </Text>
+            {isMine && (
+              <Ionicons
+                name={msg.read ? "checkmark-done" : "checkmark"}
+                size={12}
+                color={Colors.primary}
+              />
+            )}
+          </View>
+        </>
+      ) : (
+        <>
+          {msg.text && (
+            <Text
+              style={[
+                styles.msgText,
+                isMine ? styles.msgTextMe : styles.msgTextThem,
+              ]}
+            >
+              {msg.text}
+            </Text>
+          )}
+          <View
+            style={[
+              styles.footer,
+              isMine ? styles.footerRight : styles.footerLeft,
+            ]}
+          >
+            <Text
+              style={[styles.timeText, isMine ? styles.timeMe : styles.timeThem]}
+            >
+              {formatTime(msg.createdAt)}
+              {msg.edited ? " (edited)" : ""}
+            </Text>
+            {isMine && (
+              <Ionicons
+                name={msg.read ? "checkmark-done" : "checkmark"}
+                size={12}
+                color={msg.read ? Colors.onPrimary : `${Colors.onPrimary}80`}
+              />
+            )}
+          </View>
+        </>
       )}
-      <View
-        style={[styles.footer, isMine ? styles.footerRight : styles.footerLeft]}
-      >
-        <Text
-          style={[styles.timeText, isMine ? styles.timeMe : styles.timeThem]}
-        >
-          {formatTime(msg.createdAt)}
-          {msg.edited ? " (edited)" : ""}
-        </Text>
-        {isMine && (
-          <Ionicons
-            name={msg.read ? "checkmark-done" : "checkmark"}
-            size={12}
-            color={msg.read ? Colors.onPrimary : `${Colors.onPrimary}80`}
-          />
-        )}
-      </View>
     </View>
   );
 });

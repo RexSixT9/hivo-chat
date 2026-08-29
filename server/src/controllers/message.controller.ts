@@ -508,6 +508,20 @@ export const toggleReaction = async (req: AuthRequest, res: Response) => {
       }
 
       const reactions = message.reactions || new Map();
+
+      // Enforce one emoji per user per message: find any existing emoji this
+      // user has already reacted with and remove them from it first.
+      for (const [key, ids] of reactions) {
+        if (key !== emoji && ids.includes(userId)) {
+          const rest = ids.filter((id: string) => id !== userId);
+          if (rest.length === 0) {
+            reactions.delete(key);
+          } else {
+            reactions.set(key, rest);
+          }
+        }
+      }
+
       const users = (reactions.get(emoji) as string[]) || [];
 
       if (users.includes(userId)) {

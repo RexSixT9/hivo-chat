@@ -25,6 +25,20 @@ export const styles = StyleSheet.create({
     backgroundColor: "#f0f0f0",
   },
   pressable: { flexDirection: "column" },
+  // Large single-emoji message (no chat-bubble background, like modern apps)
+  emojiBubble: {
+    marginTop: 6,
+  },
+  emojiPressable: { flexDirection: "column", alignItems: "flex-end" },
+  bigEmoji: {
+    fontSize: 72,
+    lineHeight: 84,
+    paddingHorizontal: 10,
+  },
+  bigEmojiFooter: {
+    paddingHorizontal: 10,
+    paddingBottom: 4,
+  },
   highlightOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(255, 235, 59, 0.35)",
