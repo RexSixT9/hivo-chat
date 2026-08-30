@@ -81,8 +81,13 @@ export const styles = StyleSheet.create({
         marginBottom: 2,
     },
     sendBtnDisabled: { opacity: 0.4 },
-    emptyState: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-    emptyText: { fontSize: 15, color: Colors.onSurfaceVariant },
+    emptyState: {
+        flex: 1,
+        flexGrow: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        paddingVertical: 40,
+    },
     // Reply preview bar
     replyPreview: {
         flexDirection: "row",

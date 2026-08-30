@@ -6,6 +6,7 @@ import { styles } from "@/assets/styles/UserProfile.styles";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
 import Avatar from "@/components/Avatar";
+import EmptyState from "@/components/EmptyState";
 import { LinearGradient } from "expo-linear-gradient";
 import { api, useAppContext } from "@/context/AppContext";
 import { formatTime } from "@/utils/formatTime";
@@ -121,10 +122,11 @@ export default function UserProfileScreen() {
         </View>
       ) : missing ? (
         <View style={styles.stateWrap}>
-          <Ionicons name="person-outline" size={44} color={Colors.outlineVariant} />
-          <Text style={styles.stateText}>
-            This user could not be found. They may have removed their account.
-          </Text>
+          <EmptyState
+            icon="person-outline"
+            title="User not found"
+            subtitle="This user could not be found. They may have removed their account."
+          />
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll}>

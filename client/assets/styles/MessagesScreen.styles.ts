@@ -50,8 +50,6 @@ export const styles = StyleSheet.create({
     list: { flex: 1 },
     listContent: { paddingTop: 8, paddingBottom: 96, gap: 10 },
     empty: { alignItems: "center", paddingTop: 72, gap: 10 },
-    emptyTitle: { fontSize: 16, fontWeight: "700", color: Colors.onSurface, textAlign: "center" },
-    emptySubtitle: { fontSize: 13, color: Colors.onSurfaceVariant, textAlign: "center", maxWidth: 280, lineHeight: 19 },
     fab: {
         position: "absolute",
         right: 20,

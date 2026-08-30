@@ -54,15 +54,17 @@ function AuthGuard() {
 
     const firstSegment = segments[0];
     const inAuthGroup = firstSegment === "(auth)";
-    const isProtectedRoute =
-      firstSegment === "(tabs)" || firstSegment === "chat" || firstSegment === "profile";
 
     if (!isSignedIn && !inAuthGroup) {
       router.replace("/(auth)");
       return;
     }
 
-    if (isSignedIn && !isProtectedRoute) {
+    // Signed-in users landing on the (auth) screens are bounced to Messages.
+    // Unknown routes must NOT be redirected here: with no matching route the
+    // stack renders +not-found, so a signed-in user navigating somewhere bogus
+    // should see the styled 404 instead of being silently dumped on Messages.
+    if (isSignedIn && inAuthGroup) {
       router.replace("/(tabs)");
     }
   }, [isLoaded, appReady, isSignedIn, rootNavigationState?.key, router, segments]);

@@ -97,5 +97,4 @@ export const styles = StyleSheet.create({
         gap: 12,
         paddingHorizontal: 32,
     },
-    stateText: { fontSize: 14, color: Colors.onSurfaceVariant, textAlign: "center" },
 });

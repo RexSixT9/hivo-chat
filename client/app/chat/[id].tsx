@@ -22,6 +22,7 @@ import { Colors } from "@/constants/Colors";
 import { formatTime } from "@/utils/formatTime";
 import Avatar from "@/components/Avatar";
 import Bubble from "@/components/Bubble";
+import EmptyState from "@/components/EmptyState";
 import EmojiPicker, { CHAT_EMOJIS } from "@/components/EmojiPicker";
 import ContextActionOverlay, {
   type ContextActionItem,
@@ -725,12 +726,11 @@ export default function ChatScreen() {
           <Ionicons name="chevron-back" size={24} color={Colors.onSurface} />
         </Pressable>
         <View style={styles.emptyState}>
-          <Ionicons
-            name="chatbubble-ellipses-outline"
-            size={52}
-            color={Colors.onSurface}
+          <EmptyState
+            icon="chatbubble-ellipses-outline"
+            title="No conversation selected"
+            subtitle="Select a conversation from the Messages tab to start messaging."
           />
-          <Text style={styles.emptyText}>No conversation selected</Text>
         </View>
       </SafeAreaView>
     );
@@ -849,6 +849,15 @@ export default function ChatScreen() {
                   <ActivityIndicator size="small" color={Colors.primary} />
                 </View>
               ) : null
+            }
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <EmptyState
+                  icon="chatbubbles-outline"
+                  title="No messages yet"
+                  subtitle={`Say hello to ${headerName} to begin the conversation.`}
+                />
+              </View>
             }
             onContentSizeChange={handleContentSizeChange}
             renderItem={renderItem}

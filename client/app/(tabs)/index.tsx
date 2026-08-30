@@ -19,6 +19,7 @@ import StoriesBar from "@/components/StoriesBar";
 import StoryViewer from "@/components/StoryViewer";
 import ConvoItem from "@/components/ConvoItem";
 import BrandMark from "@/components/BrandMark";
+import EmptyState from "@/components/EmptyState";
 import { api, useAppContext } from "@/context/AppContext";
 
 export default function MessagesScreen() {
@@ -251,20 +252,21 @@ export default function MessagesScreen() {
           renderItem={renderItem}
           ListEmptyComponent={
             <View style={styles.empty}>
-              <Ionicons
-                name="chatbubble-ellipses-outline"
-                size={44}
-                color={Colors.outlineVariant}
-              />
-              <Text style={styles.emptyTitle}>
-                {search
-                  ? "No conversations match your search."
-                  : "No conversations found."}
-              </Text>
-              <Text style={styles.emptySubtitle}>
-                Start a new conversation by searching for users or creating a
-                new chat.
-              </Text>
+              {search ? (
+                <EmptyState
+                  icon="search-outline"
+                  title="No conversations match your search."
+                  subtitle="Try a different name or handle."
+                />
+              ) : (
+                <EmptyState
+                  icon="chatbubble-ellipses-outline"
+                  title="No conversations found"
+                  subtitle="Start a new conversation by searching for users or creating a new chat."
+                  actionLabel="Find people"
+                  onAction={() => router.push("/(tabs)/search")}
+                />
+              )}
             </View>
           }
         />
