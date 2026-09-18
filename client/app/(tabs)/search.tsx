@@ -15,6 +15,7 @@ import { styles } from "@/assets/styles/SearchScreen.styles";
 import { Colors } from "@/constants/Colors";
 import { Ionicons } from "@expo/vector-icons";
 import Avatar from "@/components/Avatar";
+import EmptyState from "@/components/EmptyState";
 import { api, useAppContext } from "@/context/AppContext";
 
 export default function Search() {
@@ -149,10 +150,22 @@ export default function Search() {
               </View>
             </Pressable>
           )}
-          ListEmptyComponent={() => (
-            <Text style={styles.empty}>
-              {search ? "No users found." : "Start typing to search for users."}
-            </Text>
+ListEmptyComponent={() => (
+            <View style={styles.empty}>
+              {search ? (
+                <EmptyState
+                  icon="search-outline"
+                  title="No users found"
+                  subtitle="Try a different name or handle."
+                />
+              ) : (
+                <EmptyState
+                  icon="person-outline"
+                  title="Search Hivo"
+                  subtitle="Start typing to find friends and start chatting."
+                />
+              )}
+            </View>
           )}
         />
       )}

@@ -19,6 +19,7 @@ export const styles = StyleSheet.create({
     form: { gap: 16 },
     field: { gap: 6 },
     fieldLabel: { fontSize: 11, fontWeight: "500", color: Colors.onSurfaceVariant, letterSpacing: 0.2 },
+    fieldLabelError: { color: Colors.error },
     input: {
         backgroundColor: Colors.surfaceLow,
         borderRadius: 14,
@@ -29,6 +30,7 @@ export const styles = StyleSheet.create({
         borderWidth: 2,
         borderColor: "transparent",
     },
+    inputError: { borderColor: Colors.error },
     handleRow: {
         flexDirection: "row",
         alignItems: "center",
@@ -37,11 +39,14 @@ export const styles = StyleSheet.create({
         borderWidth: 2,
         borderColor: "transparent",
     },
+    handleRowError: { borderColor: Colors.error },
     atSign: { paddingLeft: 16, fontSize: 15, fontWeight: "600", color: Colors.onSurfaceVariant },
     handleInput: { flex: 1, backgroundColor: "transparent", borderWidth: 0 },
     toggleRow: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 4 },
     toggleText: { fontSize: 13, color: Colors.onSurfaceVariant },
     toggleLink: { fontSize: 13, fontWeight: "600", color: Colors.primary },
+    errorRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 2 },
+    errorText: { flex: 1, fontSize: 12.5, fontWeight: "500", color: Colors.error, lineHeight: 18 },
     btnWrapper: { marginTop: 8, borderRadius: 18, overflow: "hidden" },
     btn: {
         flexDirection: "row",

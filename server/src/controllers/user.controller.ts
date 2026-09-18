@@ -50,6 +50,26 @@ export const getCurrentUserProfile = async (
   res.status(200).json({ success: true, user });
 };
 
+// Get a user's public profile by id (used for the profile info page opened
+// from a chat header): full name, handle, avatar, bio, presence and join date.
+export const getUserById = async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
+  try {
+    const user = await User.findById(id).select(
+      "name handle avatar bio isOnline lastSeen createdAt",
+    );
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+    res.status(200).json({ success: true, user });
+  } catch (error) {
+    console.error("Error fetching user by id:", error);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
 // Update current user profile
 export const updateCurrentUserProfile = async (
   req: AuthRequest,

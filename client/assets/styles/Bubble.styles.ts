@@ -5,6 +5,7 @@ export const styles = StyleSheet.create({
   row: { flexDirection: "row", marginBottom: 2 },
   rowMe: { justifyContent: "flex-end" },
   rowThem: { justifyContent: "flex-start" },
+  rowWithReactions: { marginBottom: 14 },
   bubbleColumn: {
     flexDirection: "column",
     maxWidth: "72%",
@@ -25,6 +26,25 @@ export const styles = StyleSheet.create({
     backgroundColor: "#f0f0f0",
   },
   pressable: { flexDirection: "column" },
+  // Large single-emoji message (no chat-bubble background, like modern apps)
+  emojiBubble: {
+    marginTop: 6,
+  },
+  emojiPressable: { flexDirection: "column", alignItems: "flex-end" },
+  bigEmoji: {
+    fontSize: 72,
+    lineHeight: 84,
+    paddingHorizontal: 10,
+  },
+  bigEmojiFooter: {
+    paddingHorizontal: 10,
+    paddingBottom: 4,
+  },
+  highlightOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(255, 235, 59, 0.35)",
+    borderRadius: 20,
+  },
   senderName: {
     fontSize: 10,
     fontWeight: "700",
@@ -73,6 +93,9 @@ export const styles = StyleSheet.create({
     backgroundColor: "#e3e5e8",
     borderLeftColor: Colors.primary,
   },
+  replyBlockPressed: {
+    opacity: 0.6,
+  },
   replySenderName: {
     fontSize: 12,
     fontWeight: "700",
@@ -86,19 +109,20 @@ export const styles = StyleSheet.create({
   },
   replyTextMe: { color: `${Colors.onPrimary}CC` },
   replyTextThem: { color: Colors.onSurfaceVariant },
-  // Reaction chips
+  // Reaction chips: attached to the bottom corner of the bubble (overlapping
+  // its edge) like Telegram/WhatsApp, instead of a separate row below it.
   reactionRow: {
+    position: "absolute",
+    bottom: -13,
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 3,
-    marginTop: 4,
     alignItems: "center",
+    zIndex: 5,
   },
   reactionRowRight: {
-    justifyContent: "flex-end",
+    right: 3,
   },
   reactionRowLeft: {
-    justifyContent: "flex-start",
+    left: 3,
   },
   reactionChip: {
     flexDirection: "row",

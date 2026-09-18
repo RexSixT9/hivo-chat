@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { LinearGradient } from "expo-linear-gradient";
 import Avatar from "./Avatar";
 import { api, useAppContext } from "@/context/AppContext";
 import { validateMedia } from "@/utils/mediaValidation";
@@ -33,13 +34,39 @@ interface StoriesBarProps {
   onViewStory: (us: UserStory) => void;
 }
 
+type StoryBarItem = { _addStory: true } | UserStory;
+
 export default function StoriesBar({ onViewStory }: StoriesBarProps) {
   const [uploading, setUploading] = useState(false);
-  const { userStories, fetchStories } = useAppContext();
+  const { auth, userStories, fetchStories } = useAppContext();
+  const myId = auth.user?._id;
 
   useEffect(() => {
     fetchStories();
   }, [fetchStories]);
+
+  // The caller's own story group (+ a synthetic "add" tile).
+  const myStory = userStories.find((us) => us.user._id === myId) ?? null;
+  const others = userStories
+    .filter((us) => us.user._id !== myId)
+    .sort((a, b) => {
+      // Group by the author's most recent story so the friend list is clearly
+      // "newest first", regardless of what order events/state updates arrive in.
+      const aNewest = Math.max(
+        ...a.stories.map((s) => new Date(s.createdAt).getTime()),
+      );
+      const bNewest = Math.max(
+        ...b.stories.map((s) => new Date(s.createdAt).getTime()),
+      );
+      return bNewest - aNewest;
+    });
+
+  // The add tile already renders the caller's own story (avatar + ring + "+"
+  // badge, tap to view) when one exists, so `myStory` is NOT duplicated here.
+  const data: StoryBarItem[] = [
+    { _addStory: true },
+    ...others,
+  ];
 
   const pickAndUpload = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -90,6 +117,10 @@ export default function StoriesBar({ onViewStory }: StoriesBarProps) {
         headers: {
           "Content-Type": "multipart/form-data",
         },
+        // Videos up to 30 MB + Cloudinary processing can take a while; give
+        // the request a generous ceiling so a stalled upload surfaces as an
+        // error instead of leaving the spinner spinning forever.
+        timeout: 120000,
       });
       if (data.success) {
         fetchStories();
@@ -98,7 +129,10 @@ export default function StoriesBar({ onViewStory }: StoriesBarProps) {
       console.error("Error uploading story:", error);
       Alert.alert(
         "Upload Failed",
-        error.response?.data?.message || "Failed to upload the story.",
+        (error as any)?.code === "ECONNABORTED"
+          ? "Upload timed out. Please check your connection and try again."
+          : error.response?.data?.message ||
+            "Failed to upload the story. Please try again.",
       );
     } finally {
       setUploading(false);
@@ -108,43 +142,107 @@ export default function StoriesBar({ onViewStory }: StoriesBarProps) {
   return (
     <FlatList
       horizontal
+      style={styles.list}
+      removeClippedSubviews={false}
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.container}
-      data={[{ _addStory: true }, ...userStories] as any[]}
+      data={data}
       keyExtractor={(item, index) =>
-        item._addStory ? "add" : item.user._id || String(index)
+        "_addStory" in item ? "add" : item.user._id || String(index)
       }
-      renderItem={({ item }) => {
-        if (item._addStory) {
+      renderItem={({ item }: { item: StoryBarItem }) => {
+        if ("_addStory" in item) {
+          const label = myStory
+            ? myStory.user.name.split(" ")[0]
+            : "Add Story";
           return (
             <TouchableOpacity
-              onPress={pickAndUpload}
+              onPress={
+                myStory ? () => onViewStory(myStory) : pickAndUpload
+              }
               style={styles.storyItem}
-              disabled={uploading}
             >
-              <View style={styles.addCircle}>
-                <Ionicons
-                  name={uploading ? "hourglass" : "add"}
-                  size={24}
-                  color={Colors.onSurfaceVariant}
-                />
-              </View>
-              <Text style={styles.label}>
-                {uploading ? "Uploading..." : "Add Story"}
-              </Text>
+              {myStory ? (
+                <View style={styles.storyRing}>
+                  <LinearGradient
+                    colors={[Colors.primary, Colors.tertiary]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.ringGradient}
+                  >
+                    <Avatar
+                      name={myStory.user.name}
+                      size={44}
+                      src={myStory.user.avatar}
+                    />
+                  </LinearGradient>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  onPress={pickAndUpload}
+                  disabled={uploading}
+                  style={styles.addCircle}
+                >
+                  <Ionicons
+                    name={uploading ? "hourglass" : "add"}
+                    size={24}
+                    color={Colors.onSurfaceVariant}
+                  />
+                </TouchableOpacity>
+              )}
+              {myStory && (
+                <TouchableOpacity
+                  onPress={pickAndUpload}
+                  style={styles.addBadge}
+                  disabled={uploading}
+                >
+                  <Ionicons
+                    name={uploading ? "hourglass" : "add"}
+                    size={14}
+                    color={Colors.onPrimary}
+                  />
+                </TouchableOpacity>
+              )}
+              <Text style={styles.label}>{label}</Text>
             </TouchableOpacity>
           );
         }
         const us = item as UserStory;
+        const allSeen = us.stories.every(
+          (s) => s.viewedBy?.includes(myId ?? "") ?? false,
+        );
         return (
           <TouchableOpacity
             onPress={() => onViewStory(us)}
             style={styles.storyItem}
           >
             <View style={styles.storyRing}>
-              <Avatar name={us.user.name} size={52} src={us.user.avatar} />
+              {allSeen ? (
+                <View style={styles.ringSeen}>
+                  <Avatar
+                    name={us.user.name}
+                    size={44}
+                    src={us.user.avatar}
+                  />
+                </View>
+              ) : (
+                <LinearGradient
+                  colors={[Colors.primary, Colors.tertiary]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.ringGradient}
+                >
+                  <Avatar
+                    name={us.user.name}
+                    size={44}
+                    src={us.user.avatar}
+                  />
+                </LinearGradient>
+              )}
             </View>
-            <Text style={styles.label}>{us.user.name.split(" ")[0]}</Text>
+            <Text style={styles.label}>
+              {us.user.name.split(" ")[0]}
+            </Text>
           </TouchableOpacity>
         );
       }}

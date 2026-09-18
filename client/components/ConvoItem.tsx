@@ -1,5 +1,5 @@
 import { View, Text, Pressable } from "react-native";
-import React from "react";
+import React, { memo } from "react";
 import { Conversation } from "@/types";
 import { styles } from "@/assets/styles/ConvoItem.styles";
 import Avatar from "./Avatar";
@@ -11,13 +11,15 @@ import { Colors } from "@/constants/Colors";
 interface ConvoItemProps {
   convo: Conversation;
   selected: boolean;
-  onPress: () => void;
+  onPress: (convo: Conversation) => void;
+  onLongPress?: (convo: Conversation) => void;
 }
 
-export default function ConvoItem({
+function ConvoItem({
   convo,
   selected,
   onPress,
+  onLongPress,
 }: ConvoItemProps) {
   const { auth } = useAppContext();
   const name = convo.participant?.name || "User";
@@ -37,25 +39,43 @@ export default function ConvoItem({
 
   const isLastMine =
     !!convo.lastMessage && convo.lastMessage.sender === auth.user?._id;
+  const unread =
+    !!convo.lastMessage &&
+    !convo.lastMessage.deleted &&
+    convo.lastMessage.sender !== auth.user?._id &&
+    !convo.lastMessage.read;
 
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => onPress(convo)}
+      onLongPress={() => onLongPress?.(convo)}
       style={[styles.row, selected && styles.rowSelected]}
     >
       <Avatar name={name} src={avatar} size={48} online={online} />
       <View style={styles.info}>
         <View style={styles.topRow}>
           <View style={styles.nameCol}>
-            <Text style={styles.name}>{name}</Text>
+            <Text
+              style={[styles.name, unread && styles.nameUnread]}
+              numberOfLines={1}
+            >
+              {name}
+            </Text>
             <Text style={styles.handle}>{sub}</Text>
           </View>
           {convo.updatedAt && (
-            <Text style={styles.time}>{formatTime(convo.updatedAt)}</Text>
+            <Text
+              style={[styles.time, unread && styles.timeUnread]}
+            >
+              {formatTime(convo.updatedAt)}
+            </Text>
           )}
         </View>
         <View style={styles.lastRow}>
-          <Text style={styles.lastMsg} numberOfLines={1}>
+          <Text
+            style={[styles.lastMsg, unread && styles.lastMsgUnread]}
+            numberOfLines={1}
+          >
             {lastMsg}
           </Text>
           {isLastMine && (
@@ -69,8 +89,11 @@ export default function ConvoItem({
               }
             />
           )}
+          {unread && <View style={styles.unreadDot} />}
         </View>
       </View>
     </Pressable>
   );
 }
+
+export default memo(ConvoItem);

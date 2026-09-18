@@ -5,11 +5,12 @@ import {
   StyleSheet,
   ScrollView,
   FlatList,
+  BackHandler,
 } from "react-native";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/Colors";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import Avatar from "./Avatar";
 import { User } from "@/types";
 
@@ -22,9 +23,9 @@ interface ReactionsSheetProps {
   onClose: () => void;
 }
 
-// WhatsApp/Telegram-style reaction details sheet. Shows every reaction as a
-// tappable emoji tab (tapping toggles YOUR reaction too) plus the list of
-// people behind each one. Tapping the backdrop dismisses it.
+// WhatsApp/Telegram-style "who reacted" popup. A centered card listing every
+// reaction as a tappable emoji tab (tapping toggles YOUR reaction too) plus
+// the people behind each one. Simple fade, no slide/bounce. Backdrop dismisses.
 export default function ReactionsSheet({
   reactions,
   myUserId,
@@ -33,8 +34,15 @@ export default function ReactionsSheet({
   onToggleReaction,
   onClose,
 }: ReactionsSheetProps) {
-  const insets = useSafeAreaInsets();
   const [selectedEmoji, setSelectedEmoji] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [onClose]);
 
   const entries = useMemo(
     () =>
@@ -53,14 +61,26 @@ export default function ReactionsSheet({
     return Array.from(seen);
   }, [selectedEmoji, reactions, entries]);
 
-  const resolveUser = (id: string) => {
+  // O(1) user lookup instead of a linear scan per row.
+  const userMap = useMemo(() => {
+    const map = new Map<string, User>();
+    users.forEach((u) => map.set(u._id, u));
+    if (partner) map.set(partner._id, partner);
+    return map;
+  }, [users, partner]);
+
+  const resolveUser = (id: string): User | null => {
     if (id === myUserId) {
-      return { _id: id, name: "You", avatar: "" };
+      return {
+        _id: id,
+        name: "You",
+        handle: "",
+        avatar: "",
+        isOnline: true,
+        lastSeen: "",
+      };
     }
-    return (
-      users.find((u) => u._id === id) ||
-      (partner?._id === id ? partner : null)
-    );
+    return userMap.get(id) ?? null;
   };
 
   const renderTab = (emoji: string, count: number) => {
@@ -89,16 +109,26 @@ export default function ReactionsSheet({
 
   return (
     <View style={styles.container}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
+      <Animated.View
+        entering={FadeIn.duration(120)}
+        exiting={FadeOut.duration(120)}
+        style={StyleSheet.absoluteFill}
+      >
+        <Pressable style={styles.backdrop} onPress={onClose} />
+      </Animated.View>
 
-      <View
-        style={[
-          styles.sheet,
-          { paddingBottom: insets.bottom + 12 },
-        ]}
+      <Animated.View
+        entering={FadeIn.duration(140)}
+        exiting={FadeOut.duration(120)}
+        style={styles.sheet}
       >
         <View style={styles.header}>
-          <Text style={styles.title}>Reactions</Text>
+          <View>
+            <Text style={styles.title}>Reactions</Text>
+            <Text style={styles.subtitle}>
+              {entries.length} emoji · {reactorIds.length} people
+            </Text>
+          </View>
           <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
             <Ionicons
               name="close"
@@ -122,8 +152,8 @@ export default function ReactionsSheet({
             onPress={() => setSelectedEmoji(null)}
           >
             <Ionicons
-              name="add"
-              size={15}
+              name="people"
+              size={14}
               color={
                 selectedEmoji === null ? Colors.onPrimary : Colors.primary
               }
@@ -150,9 +180,24 @@ export default function ReactionsSheet({
             const name = user?.name ?? item;
             return (
               <View style={styles.userRow}>
-                <Avatar name={name} src={user?.avatar} size={32} />
-                <Text style={styles.userName} numberOfLines={1}>
-                  {name}
+                <Avatar
+                  name={name}
+                  src={user?.avatar}
+                  size={36}
+                  online={user?.isOnline}
+                />
+                <View style={styles.userInfo}>
+                  <Text style={styles.userName} numberOfLines={1}>
+                    {name}
+                  </Text>
+                  {!user?.isOnline && (
+                    <Text style={styles.userHandle} numberOfLines={1}>
+                      @{user?.handle || "user"}
+                    </Text>
+                  )}
+                </View>
+                <Text style={styles.youBadge}>
+                  {item === myUserId ? "You" : ""}
                 </Text>
               </View>
             );
@@ -161,7 +206,7 @@ export default function ReactionsSheet({
             <Text style={styles.emptyText}>No reactions yet</Text>
           }
         />
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -169,7 +214,8 @@ export default function ReactionsSheet({
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    justifyContent: "flex-end",
+    justifyContent: "center",
+    alignItems: "center",
     zIndex: 20,
     elevation: 20,
   },
@@ -178,52 +224,66 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.35)",
   },
   sheet: {
-    backgroundColor: "#ffffff",
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    maxHeight: "70%",
-    boxShadow: "0px -2px 10px rgba(0,0,0,0.12)",
-    elevation: 12,
+    width: "82%",
+    maxWidth: 380,
+    maxHeight: "72%",
+    backgroundColor: Colors.surfaceLowest,
+    borderRadius: 20,
+    overflow: "hidden",
+    boxShadow: "0px 8px 32px rgba(0,0,0,0.22)",
+    elevation: 20,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 6,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.surfaceHigh,
   },
   title: {
-    fontSize: 16,
-    fontWeight: "600",
+    fontSize: 17,
+    fontWeight: "700",
     color: Colors.onSurface,
   },
+  subtitle: {
+    fontSize: 12,
+    color: Colors.onSurfaceVariant,
+    marginTop: 1,
+  },
   closeBtn: {
-    padding: 4,
+    padding: 6,
+    borderRadius: 18,
+    backgroundColor: Colors.surfaceLow,
   },
   tabRow: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     gap: 8,
   },
   tab: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 18,
+    gap: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 20,
     backgroundColor: Colors.surfaceLow,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.surfaceHigh,
   },
   tabSelected: {
     backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
   },
   tabEmoji: {
     fontSize: 16,
   },
   tabCount: {
     fontSize: 13,
-    fontWeight: "600",
+    fontWeight: "700",
     color: Colors.onSurfaceVariant,
   },
   tabCountSelected: {
@@ -233,25 +293,39 @@ const styles = StyleSheet.create({
     flexGrow: 0,
   },
   listContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 8,
+    paddingHorizontal: 18,
+    paddingBottom: 10,
   },
   userRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingVertical: 8,
+    gap: 12,
+    paddingVertical: 9,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Colors.surfaceHigh,
   },
+  userInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
   userName: {
     fontSize: 15,
+    fontWeight: "500",
     color: Colors.onSurface,
-    flex: 1,
+  },
+  userHandle: {
+    fontSize: 12,
+    color: Colors.onSurfaceVariant,
+    marginTop: 1,
+  },
+  youBadge: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: Colors.primary,
   },
   emptyText: {
     textAlign: "center",
-    paddingVertical: 16,
+    paddingVertical: 20,
     color: Colors.onSurfaceVariant,
   },
 });

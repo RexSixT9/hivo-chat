@@ -7,7 +7,6 @@ import {
   TextInput,
   Pressable,
   ActivityIndicator,
-  Alert,
 } from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
@@ -37,37 +36,137 @@ export default function AuthScreen() {
   const [verifyingMode, setVerifyingMode] = useState<
     "login" | "login_mfa" | "register"
   >("register");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<
+    "email" | "password" | "handle" | "code" | null
+  >(null);
 
   const router = useRouter();
 
+  const clearError = () => {
+    setFormError(null);
+    setErrorField(null);
+  };
+
+  const fieldOnChange =
+    (setter: (v: string) => void) =>
+    (v: string) => {
+      clearError();
+      setter(v);
+    };
+
+  const fail = (message: string, field?: typeof errorField) => {
+    setFormError(message);
+    setErrorField(field ?? null);
+  };
+
+  const friendlyError = (error: unknown, mode: Mode): { message: string; field: typeof errorField } => {
+    const raw = error instanceof Error ? error.message : "";
+    if (/too many attempts|throttl|rate limit/i.test(raw))
+      return {
+        message: "Too many attempts. Please wait a moment and try again.",
+        field: "password",
+      };
+    if (mode === "login") {
+      if (/password/i.test(raw))
+        return { message: "Incorrect password. Please try again.", field: "password" };
+      if (/couldn't find|not found|identifier/i.test(raw))
+        return { message: "No account found with this email address.", field: "email" };
+      return { message: raw || "Unable to sign in. Please try again.", field: "email" };
+    }
+    if (/email.*exist|exist.*email/i.test(raw))
+      return { message: "An account with this email already exists.", field: "email" };
+    if (/username|handle|taken/i.test(raw))
+      return { message: "This handle is already taken.", field: "handle" };
+    return { message: raw || "Unable to create your account. Please try again.", field: "email" };
+  };
+
   const handleSubmit = async () => {
+    clearError();
     if (!email.trim() || !password.trim())
-      return Alert.alert("Validation", "Please fill in all required fields.");
+      return fail(
+        mode === "register"
+          ? "Please fill in all required fields."
+          : "Please enter your email and password.",
+      );
     if (mode === "register" && (!name.trim() || !handle.trim()))
-      return Alert.alert("Validation", "Please fill in all required fields.");
+      return fail("Please fill in all required fields.", !handle.trim() ? "handle" : undefined);
     setLoading(true);
     try {
       if (mode === "login") {
-        if (!signIn) return;
-        const result = await signIn.create({
-          identifier: email,
+          if (!signIn) return;
+          // Fresh read of the mutable resource so TypeScript cannot cache the
+          // status value across mutations (e.g. after signIn.password()).
+          const currentStatus = () => signIn.status;
+          const result = await signIn.create({
+          identifier: email.trim(),
           password: password,
         });
         if (result.error) {
           throw new Error(result.error.message);
         }
-        if (signIn.status === "complete") {
+
+        console.info(
+          "[auth] sign-in status:",
+          currentStatus(),
+          "| first factors:",
+          JSON.stringify(signIn.supportedFirstFactors),
+        );
+
+        if (currentStatus() === "complete") {
           await setActive({ session: signIn.createdSessionId });
           router.replace("/(tabs)");
-        } else if (signIn.status === "needs_first_factor" && signIn.emailCode) {
-          await signIn.emailCode.sendCode();
-          setVerifyingMode("login");
-          setVerifying(true);
-        } else if (signIn.status === "needs_second_factor" && signIn.mfa) {
-          await signIn.mfa.sendEmailCode();
+          return;
+        }
+
+        if (currentStatus() === "needs_first_factor") {
+          const firstFactors = signIn.supportedFirstFactors ?? [];
+          if (firstFactors.some((f) => f.strategy === "password")) {
+            const pwdResult = await signIn.password({ password });
+            if (pwdResult.error) {
+              throw new Error(pwdResult.error.message);
+            }
+            if (currentStatus() === "complete") {
+              await setActive({ session: signIn.createdSessionId });
+              router.replace("/(tabs)");
+              return;
+            }
+          }
+          if (signIn.emailCode) {
+            const sendResult = await signIn.emailCode.sendCode();
+            if (sendResult.error) {
+              throw new Error(sendResult.error.message);
+            }
+            setVerifyingMode("login");
+            setVerifying(true);
+            return;
+          }
+          console.error(
+            "[auth] unhandled first-factor flow. status:",
+            currentStatus(),
+            "| factors:",
+            JSON.stringify(firstFactors),
+          );
+          fail(
+            "Sign-in needs an extra step that is not yet supported. Please check the console for details.",
+            "password",
+          );
+          return;
+        }
+
+        if (currentStatus() === "needs_second_factor" && signIn.mfa) {
+          const sendResult = await signIn.mfa.sendEmailCode();
+          if (sendResult.error) {
+            throw new Error(sendResult.error.message);
+          }
           setVerifyingMode("login_mfa");
           setVerifying(true);
+          return;
         }
+
+        console.error("[auth] unhandled sign-in status:", currentStatus());
+        fail("Unable to complete sign-in. Please try again.", "password");
+        return;
       } else {
         if (!signUp) return;
         const spaceIdx = name.trim().indexOf(" ");
@@ -94,18 +193,17 @@ export default function AuthScreen() {
       }
     } catch (error: any) {
       console.error("Error during authentication:", error);
-      Alert.alert(
-        "Authentication Error",
-        error instanceof Error ? error.message : "An unknown error occurred.",
-      );
+      const { message, field } = friendlyError(error, mode);
+      fail(message, field);
     } finally {
       setLoading(false);
     }
   };
 
   const handleVerify = async () => {
+    clearError();
     if (!verificationCode.trim())
-      return Alert.alert("Validation", "Please enter the verification code.");
+      return fail("Please enter the verification code.", "code");
     setLoading(true);
     try {
       if (verifyingMode === "register") {
@@ -120,10 +218,7 @@ export default function AuthScreen() {
           await setActive({ session: signUp.createdSessionId });
           router.replace("/(tabs)");
         } else {
-          Alert.alert(
-            "Verification Error",
-            "Please check your email for the verification code and try again.",
-          );
+          fail("Verification failed. Please check the code and try again.", "code");
         }
       } else {
         if (!signIn) return;
@@ -141,18 +236,12 @@ export default function AuthScreen() {
           await setActive({ session: signIn.createdSessionId });
           router.replace("/(tabs)");
         } else {
-          Alert.alert(
-            "Verification Error",
-            "Please check your email for the verification code and try again.",
-          );
+          fail("Verification failed. Please check the code and try again.", "code");
         }
       }
     } catch (error: any) {
       console.error("Error during verification:", error);
-      Alert.alert(
-        "Verification Error",
-        error instanceof Error ? error.message : "An unknown error occurred.",
-      );
+      fail("The verification code is incorrect. Please check and try again.", "code");
     } finally {
       setLoading(false);
     }
@@ -192,11 +281,18 @@ export default function AuthScreen() {
             {/* Form */}
             <View style={styles.form}>
               <View style={styles.field}>
-                <Text style={styles.fieldLabel}>Verification Code</Text>
+                <Text
+                  style={[
+                    styles.fieldLabel,
+                    errorField === "code" && styles.fieldLabelError,
+                  ]}
+                >
+                  Verification Code
+                </Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, errorField === "code" && styles.inputError]}
                   value={verificationCode}
-                  onChangeText={setVerificationCode}
+                  onChangeText={fieldOnChange(setVerificationCode)}
                   placeholder="123456"
                   placeholderTextColor={Colors.outlineVariant}
                   autoCapitalize="none"
@@ -211,6 +307,7 @@ export default function AuthScreen() {
                 </Text>
                 <Pressable
                   onPress={() => {
+                    clearError();
                     setVerificationCode("");
                     setVerifying(false);
                   }}
@@ -219,6 +316,17 @@ export default function AuthScreen() {
                   <Text style={styles.toggleLink}>Go Back</Text>
                 </Pressable>
               </View>
+
+              {formError ? (
+                <View style={styles.errorRow}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={16}
+                    color={Colors.error}
+                  />
+                  <Text style={styles.errorText}>{formError}</Text>
+                </View>
+              ) : null}
 
               {/* Verify Btn */}
               <Pressable
@@ -296,22 +404,34 @@ export default function AuthScreen() {
                   <TextInput
                     style={styles.input}
                     value={name}
-                    onChangeText={setName}
+                    onChangeText={fieldOnChange(setName)}
                     placeholder="John Doe"
                     placeholderTextColor={Colors.outlineVariant}
                     autoCapitalize="words"
                   />
                 </View>
                 <View style={styles.field}>
-                  <Text style={styles.fieldLabel}>Handle</Text>
-                  <View style={styles.handleRow}>
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      errorField === "handle" && styles.fieldLabelError,
+                    ]}
+                  >
+                    Handle
+                  </Text>
+                  <View
+                    style={[
+                      styles.handleRow,
+                      errorField === "handle" && styles.handleRowError,
+                    ]}
+                  >
                     <Text style={styles.atSign}>@</Text>
                     <TextInput
                       style={[styles.input, styles.handleInput]}
                       value={handle}
-                      onChangeText={(v) =>
-                        setHandle(v.toLowerCase().replace(/\s/g, ""))
-                      }
+                      onChangeText={fieldOnChange((v) =>
+                        setHandle(v.toLowerCase().replace(/\s/g, "")),
+                      )}
                       placeholder="johndoe"
                       placeholderTextColor={Colors.outlineVariant}
                       autoCapitalize="none"
@@ -322,11 +442,18 @@ export default function AuthScreen() {
             )}
 
             <View style={styles.field}>
-              <Text style={styles.fieldLabel}>Email</Text>
+              <Text
+                style={[
+                  styles.fieldLabel,
+                  errorField === "email" && styles.fieldLabelError,
+                ]}
+              >
+                Email
+              </Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, errorField === "email" && styles.inputError]}
                 value={email}
-                onChangeText={setEmail}
+                onChangeText={fieldOnChange(setEmail)}
                 placeholder="john@example.com"
                 placeholderTextColor={Colors.outlineVariant}
                 autoCapitalize="none"
@@ -335,11 +462,18 @@ export default function AuthScreen() {
             </View>
 
             <View style={styles.field}>
-              <Text style={styles.fieldLabel}>Password</Text>
+              <Text
+                style={[
+                  styles.fieldLabel,
+                  errorField === "password" && styles.fieldLabelError,
+                ]}
+              >
+                Password
+              </Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, errorField === "password" && styles.inputError]}
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={fieldOnChange(setPassword)}
                 placeholder="********"
                 placeholderTextColor={Colors.outlineVariant}
                 secureTextEntry
@@ -354,13 +488,23 @@ export default function AuthScreen() {
                   : "Already have an account? Sign in"}
               </Text>
               <Pressable
-                onPress={() => setMode(mode === "login" ? "register" : "login")}
+                onPress={() => {
+                  clearError();
+                  setMode(mode === "login" ? "register" : "login");
+                }}
               >
                 <Text style={styles.toggleLink}>
                   {mode === "login" ? "Sign up" : "Sign in"}
                 </Text>
               </Pressable>
             </View>
+
+            {formError ? (
+              <View style={styles.errorRow}>
+                <Ionicons name="alert-circle-outline" size={16} color={Colors.error} />
+                <Text style={styles.errorText}>{formError}</Text>
+              </View>
+            ) : null}
 
             {/* Submit Btn */}
             <Pressable

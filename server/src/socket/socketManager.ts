@@ -216,4 +216,37 @@ export async function broadcastConversationMessage(
   }
 }
 
+// Send a raw event to a single online user's socket (used for story updates:
+// story_created / story_deleted / story_seen).
+export function sendEventToUser(targetUserId: string, event: any) {
+  const socket = onlineUsers.get(targetUserId);
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(event));
+  }
+}
+
+// Broadcast an event to every online participant of a conversation except the
+// sender. Used to push story updates (e.g. someone you talk to posted a story).
+export async function broadcastStoryEvent(
+  senderId: string,
+  conversationId: string,
+  event: any,
+) {
+  try {
+    const conversation = await Conversation.findById(conversationId);
+    if (!conversation) return;
+    const payload = JSON.stringify(event);
+    conversation.participants.forEach((participantId) => {
+      const id = String(participantId);
+      if (id === senderId) return;
+      const socket = onlineUsers.get(id);
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(payload);
+      }
+    });
+  } catch (error) {
+    console.error(`Error broadcasting story event:`, error);
+  }
+}
+
 export { onlineUsers };

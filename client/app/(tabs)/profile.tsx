@@ -33,6 +33,14 @@ export default function Profile() {
 
   const displayAvatar = avatarUrl || savedAvatar || user?.avatar;
 
+  const joinedDate = (() => {
+    const createdAt = user?.createdAt;
+    if (!createdAt) return "";
+    const date = new Date(createdAt);
+    if (!Number.isFinite(date.getTime())) return "";
+    return date.toLocaleDateString([], { month: "long", year: "numeric" });
+  })();
+
   const pickAvatar = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
@@ -143,14 +151,15 @@ export default function Profile() {
           )}
         </View>
 
-        {/* Avatar */}
-        <View style={styles.avatarSection}>
+        {/* Hero */}
+        <View style={styles.hero}>
           <Pressable onPress={editMode ? pickAvatar : undefined}>
             <View style={styles.avatarWrapper}>
               <Avatar
-                name={user?.name || "User"}
+                name={profileName || "User"}
                 src={displayAvatar}
                 size={100}
+                online={editMode ? undefined : user?.isOnline}
               />
               {editMode && (
                 <View style={styles.cameraOverlay}>
@@ -160,18 +169,13 @@ export default function Profile() {
             </View>
           </Pressable>
 
-          {!editMode && (
-            <View style={styles.userInfo}>
-              <Text style={styles.userName}>{profileName}</Text>
-              <Text style={styles.userHandle}>@{profileHandle}</Text>
-              <Text style={styles.userEmail}>{user?.email}</Text>
-              {profileBio && <Text style={styles.userBio}>{profileBio}</Text>}
-            </View>
-          )}
+          <Text style={styles.userName}>{profileName}</Text>
+          <Text style={styles.userHandle}>@{profileHandle}</Text>
+          {profileBio ? <Text style={styles.userBio}>{profileBio}</Text> : null}
         </View>
 
         {/* Edit Form */}
-        {editMode && (
+        {editMode ? (
           <View style={styles.form}>
             <View style={styles.field}>
               <Text style={styles.fieldLabel}>Name</Text>
@@ -244,84 +248,110 @@ export default function Profile() {
               <Text style={styles.cancelBtnText}>Cancel</Text>
             </Pressable>
           </View>
+        ) : (
+          <>
+            {/* Details */}
+            <View style={styles.detailsCard}>
+              <View style={styles.detailRow}>
+                <View style={styles.detailIcon}>
+                  <Ionicons name="mail-outline" size={18} color={Colors.onSurfaceVariant} />
+                </View>
+                <View style={styles.detailTextCol}>
+                  <Text style={styles.detailLabel}>EMAIL</Text>
+                  <Text style={styles.detailValue} numberOfLines={1}>
+                    {user?.email || "Not set"}
+                  </Text>
+                </View>
+              </View>
+              {joinedDate ? (
+                <View style={[styles.detailRow, styles.detailRowLast]}>
+                  <View style={styles.detailIcon}>
+                    <Ionicons name="calendar-outline" size={18} color={Colors.onSurfaceVariant} />
+                  </View>
+                  <View style={styles.detailTextCol}>
+                    <Text style={styles.detailLabel}>JOINED</Text>
+                    <Text style={styles.detailValue}>{joinedDate}</Text>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Profile Options */}
+            <View style={styles.optionsSection}>
+              <Pressable style={styles.optionRow}>
+                <View style={styles.optionIcon}>
+                  <Ionicons
+                    name="settings-outline"
+                    size={20}
+                    color={Colors.outlineVariant}
+                  />
+                </View>
+                <Text style={styles.optionText}>Settings</Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={16}
+                  color={Colors.outlineVariant}
+                />
+              </Pressable>
+
+              <Pressable style={styles.optionRow}>
+                <View style={styles.optionIcon}>
+                  <Ionicons
+                    name="notifications-outline"
+                    size={20}
+                    color={Colors.outlineVariant}
+                  />
+                </View>
+                <Text style={styles.optionText}>Notifications</Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={16}
+                  color={Colors.outlineVariant}
+                />
+              </Pressable>
+
+              <Pressable style={styles.optionRow}>
+                <View style={styles.optionIcon}>
+                  <Ionicons
+                    name="shield-outline"
+                    size={20}
+                    color={Colors.outlineVariant}
+                  />
+                </View>
+                <Text style={styles.optionText}>Privacy & Security</Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={16}
+                  color={Colors.outlineVariant}
+                />
+              </Pressable>
+
+              <Pressable style={[styles.optionRow, styles.optionRowLast]}>
+                <View style={styles.optionIcon}>
+                  <Ionicons
+                    name="help-circle-outline"
+                    size={20}
+                    color={Colors.outlineVariant}
+                  />
+                </View>
+                <Text style={styles.optionText}>Help & Support</Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={16}
+                  color={Colors.outlineVariant}
+                />
+              </Pressable>
+            </View>
+
+            {/* Sign Out */}
+            <View style={styles.signOutSection}>
+              <Pressable style={styles.signOutBtn} onPress={handleLogout}>
+                <Ionicons name="log-out-outline" size={18} color={Colors.error} />
+                <Text style={styles.signOutText}>Sign Out</Text>
+              </Pressable>
+            </View>
+          </>
         )}
-
-        {/* Profile Options */}
-        {!editMode && (
-          <View style={styles.optionsSection}>
-            <Pressable style={styles.optionRow}>
-              <View style={styles.optionIcon}>
-                <Ionicons
-                  name="settings-outline"
-                  size={20}
-                  color={Colors.outlineVariant}
-                />
-              </View>
-              <Text style={styles.optionText}>Settings</Text>
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color={Colors.outlineVariant}
-              />
-            </Pressable>
-
-            <Pressable style={styles.optionRow}>
-              <View style={styles.optionIcon}>
-                <Ionicons
-                  name="notifications-outline"
-                  size={20}
-                  color={Colors.outlineVariant}
-                />
-              </View>
-              <Text style={styles.optionText}>Notifications</Text>
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color={Colors.outlineVariant}
-              />
-            </Pressable>
-
-            <Pressable style={styles.optionRow}>
-              <View style={styles.optionIcon}>
-                <Ionicons
-                  name="shield-outline"
-                  size={20}
-                  color={Colors.outlineVariant}
-                />
-              </View>
-              <Text style={styles.optionText}>Privacy & Security</Text>
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color={Colors.outlineVariant}
-              />
-            </Pressable>
-
-            <Pressable style={styles.optionRow}>
-              <View style={styles.optionIcon}>
-                <Ionicons
-                  name="help-circle-outline"
-                  size={20}
-                  color={Colors.outlineVariant}
-                />
-              </View>
-              <Text style={styles.optionText}>Help & Support</Text>
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color={Colors.outlineVariant}
-              />
-            </Pressable>
-          </View>
-        )}
-
-        {/* Sign Out */}
-        <View style={styles.signOutSection}>
-          <Pressable style={styles.signOutBtn} onPress={handleLogout}>
-            <Ionicons name="log-out-outline" size={18} color={Colors.error} />
-            <Text style={styles.signOutText}>Sign Out</Text>
-          </Pressable>
-        </View>
       </ScrollView>
     </SafeAreaView>
   );
